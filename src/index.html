@@ -620,10 +620,26 @@ function sampleDepth(frame) {
     for (let y = 0.04; y < 0.97; y += 1 / 22) for (let x = 0.04; x < 0.97; x += 1 / 30) {
       const d = di.getDepthInMeters(x, y); if (!(d > 0.25 && d < 4.5)) continue;
       pv.set(x * 2 - 1, (1 - y) * 2 - 1, 0.5).applyMatrix4(invP); pv.multiplyScalar(-d / pv.z).applyMatrix4(vmat);
-      const i = Math.floor(pv.x / VOX), j = Math.floor(pv.y / VOX), k = Math.floor(pv.z / VOX), key = vkey(i, j, k);
-      const c = (scan.cells.get(key) || 0) + 1; scan.cells.set(key, c);
-      if (c === 3 && scan.list.length < MAXV) { setVox(scan.list.length, i, j, k, Math.floor((scan.origin.y - 1.4) / VOX)); scan.list.push([i, j, k]); voxMesh.count = scan.list.length; voxMesh.instanceMatrix.needsUpdate = true; voxMesh.instanceColor && (voxMesh.instanceColor.needsUpdate = true); }
+      addPoint(pv, 3);
     }
+  }
+}
+function addPoint(p, need) {
+  const i = Math.floor(p.x / VOX), j = Math.floor(p.y / VOX), k = Math.floor(p.z / VOX), key = vkey(i, j, k);
+  const c = (scan.cells.get(key) || 0) + 1; scan.cells.set(key, c);
+  if (c === need && scan.list.length < MAXV) { setVox(scan.list.length, i, j, k, Math.floor((scan.origin.y - 1.4) / VOX)); scan.list.push([i, j, k]); voxMesh.count = scan.list.length; voxMesh.instanceMatrix.needsUpdate = true; voxMesh.instanceColor.needsUpdate = true; }
+}
+// fallback for phones without the depth sensor: a fan of hit-test rays from the camera
+let hitSrcs = [];
+function sampleHits(frame) {
+  const ref = renderer.xr.getReferenceSpace(), pose = frame.getViewerPose(ref); if (!pose) return;
+  if (!scan.origin) scan.origin = new V3().setFromMatrixPosition(vmat.fromArray(pose.transform.matrix));
+  for (const src of hitSrcs) {
+    const r = frame.getHitTestResults(src); if (!r.length) continue;
+    const hp = r[0].getPose(ref); if (!hp) continue;
+    pv.set(hp.transform.position.x, hp.transform.position.y, hp.transform.position.z); addPoint(pv, 1);
+    // fill a small patch around each hit so floors and walls close up faster
+    for (const o of [[VOX, 0, 0], [-VOX, 0, 0], [0, 0, VOX], [0, 0, -VOX]]) addPoint(pv.clone().add(new V3(...o)), 2);
   }
 }
 // normalise a scan: floor at y=0, scan start point at x=z=0, stored as Int16 triples
@@ -669,14 +685,33 @@ dbGet('room', a => { loadRoom(new Int16Array(a)); applyScene(); resetPlane(); })
 
 async function startScan() {
   if (!navigator.xr) { $('#roomInfo').textContent = window.self !== window.top ? 'Tu skaner jest zablokowany. Otwórz grę z linku github.io w Chrome na Androidzie.' : 'Ta przeglądarka nie obsługuje WebXR. Użyj Chrome na Androidzie.'; return; }
+  scan.mode = 'depth'; hitSrcs = [];
+  $('#roomInfo').textContent = 'Uruchamiam skaner…';
   try {
     arSession = await navigator.xr.requestSession('immersive-ar', {requiredFeatures:['depth-sensing'], optionalFeatures:['dom-overlay'], domOverlay:{root:$('#arui')},
       depthSensing:{usagePreference:['cpu-optimized'], dataFormatPreference:['luminance-alpha', 'float32']}});
-  } catch (e) { $('#roomInfo').textContent = 'Nie da się uruchomić skanera: ten telefon albo przeglądarka nie udostępnia czujnika głębi ARCore (Depth API). Szczegóły: ' + e.message; return; }
+  } catch (e1) {
+    scan.mode = 'hit';
+    try { arSession = await navigator.xr.requestSession('immersive-ar', {requiredFeatures:['hit-test'], optionalFeatures:['dom-overlay', 'plane-detection'], domOverlay:{root:$('#arui')}}); }
+    catch (e2) {
+      const supported = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
+      $('#roomInfo').innerHTML = supported ? 'AR nie wystartował: ' + String(e2.message).replace(/[<>&]/g, '') + '. Zamknij inne aplikacje z aparatem i spróbuj jeszcze raz.'
+        : '<b>Ten telefon lub przeglądarka nie obsługuje AR.</b> Potrzebne: Android, przeglądarka Chrome (nie aplikacja Claude ani inna przeglądarka) i aplikacja <b>Usługi Google Play dla AR</b> ze Sklepu Play.';
+      return;
+    }
+  }
   mode = 'scan3d'; menuOpen = false; $('#menu').classList.add('hide'); $('#arui').style.display = 'block'; $('#scanSave').style.display = ''; $('#arExit').textContent = 'Anuluj';
   renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.setClearColor(0x000000, 0);
   await renderer.xr.setSession(arSession);
   sky.visible = panoMesh.visible = false; world.visible = false; scene.fog = null; roomGroup.visible = true;
+  if (scan.mode === 'hit') {
+    const vs = await arSession.requestReferenceSpace('viewer');
+    for (let ay = -0.5; ay <= 0.51; ay += 0.25) for (let ax = -0.4; ax <= 0.41; ax += 0.2) {
+      const ray = new XRRay({x:0, y:0, z:0, w:1}, {x:ax, y:ay, z:-1, w:0});
+      try { hitSrcs.push(await arSession.requestHitTestSource({space:vs, entityTypes:['plane', 'point'], offsetRay:ray})); }
+      catch (e) { try { hitSrcs.push(await arSession.requestHitTestSource({space:vs, offsetRay:ray})); } catch (e2) {} }
+    }
+  }
   scan.cells.clear(); scan.list = []; scan.origin = null; scan.err = ''; voxMesh.count = 0; voxMat.transparent = true; voxMat.opacity = 0.6; voxMat.needsUpdate = true;
   $('#arMsg').textContent = 'Chodź powoli po pokoju i celuj telefonem w podłogę, ściany, meble i sufit. Potem Zapisz skan i wyślij go na tablet.';
   arSession.addEventListener('end', () => endAR(true));
@@ -795,7 +830,7 @@ function endAR(fromEvent) {
   if (!fromEvent && arSession) { arSession.end(); return; }
   if (room.pendingArr) { loadRoom(room.pendingArr); room.pendingArr = null; } else if (room.ready) loadRoom(packRoom());
   else voxMesh.count = 0;
-  $('#scanSave').style.display = 'none'; $('#arExit').textContent = 'Zakończ AR';
+  $('#scanSave').style.display = 'none'; $('#arExit').textContent = 'Zakończ AR'; hitSrcs = [];
   arSession = null; hitSrc = null; renderer.xr.enabled = false; ring.visible = false; walls = []; world.position.set(0, 0, 0); world.rotation.set(0, 0, 0); world.visible = true;
   arPad.visible = false; reticle.visible = false; $('#arui').style.display = 'none'; renderer.setClearColor(SKY, 1);
   mode = 'menu'; applyScene(); resetPlane(); syncUI(); menuOpen = true; $('#menu').classList.remove('hide'); $('#hud').classList.add('hide'); mode = 'menu'; resize();
@@ -858,8 +893,8 @@ function loop(t, frame) {
     const dist = mode === 'menu' ? 5 : camera.position.distanceTo(st.pos);
     gain.gain.setTargetAtTime(on ? (0.02 + st.thr * 0.12) / Math.max(1, dist / 15) : 0, tt, 0.1); }
   if (mode === 'scan3d' && frame) {
-    if (++scan.frames % 2 === 0) sampleDepth(frame);
-    if (scan.frames % 15 === 0) $('#arHud').innerHTML = `<span>klocki: ${scan.list.length}</span><span>${scan.list.length < 1500 ? 'skanuj dalej' : scan.list.length < 6000 ? 'dobrze, obejdź cały pokój' : 'świetnie, możesz zapisać'}</span>${scan.err ? '<span>błąd czujnika</span>' : ''}`;
+    if (++scan.frames % 2 === 0) scan.mode === 'depth' ? sampleDepth(frame) : sampleHits(frame);
+    if (scan.frames % 15 === 0) $('#arHud').innerHTML = `<span>klocki: ${scan.list.length}</span><span>${scan.list.length < 1500 ? 'skanuj dalej' : scan.list.length < 6000 ? 'dobrze, obejdź cały pokój' : 'świetnie, możesz zapisać'}</span>${scan.mode === 'hit' ? '<span>tryb bez czujnika głębi: skanuj wolniej</span>' : ''}${scan.err ? '<span>błąd czujnika</span>' : ''}`;
   }
   roomCollide();
   // AR hit test
