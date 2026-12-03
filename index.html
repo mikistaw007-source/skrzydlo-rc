@@ -4868,6 +4868,7 @@ function step(dt) {
     tp = clamp((inp.pitch * 0.55 + 0.03 - e.x) * 3 + turn * Math.sin(e.z), -6, 6);
     ty += turn * Math.cos(e.z);
   }
+  if (S.trainer && st.ground && inp.thr > 0.3 && V > 11) tp = Math.max(tp, 0.9); // auto take-off for beginners
   const k = 9 * Math.max(eff, 0.05);
   st.w.x += ((tp * eff - st.w.x) * k - 34 * alpha * qn) * dt;
   st.w.y += ((ty * eff - st.w.y) * k - 30 * beta * qn) * dt;
@@ -5031,12 +5032,13 @@ async function start() {
   }
   try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
   $('#mbtn').style.display = mode === 'screen' ? '' : 'none';
-  sticksOn = mode === 'screen' && !pad && matchMedia('(pointer:coarse)').matches;
+  sticksOn = mode === 'screen' && !pad;
   $('#stL').style.display = $('#stR').style.display = sticksOn ? 'block' : 'none';
   $('#vrline').style.display = mode === 'vr' ? 'block' : 'none';
   if (st.crashed) resetPlane();
   if (mode === 'vr') say(pad ? 'Włóż telefon do gogli. Y wyśrodkowuje widok' : 'Podłącz pad Xbox, potem włóż telefon do gogli', 4000);
   if (mode === '360' && !head.got) say('Obracaj telefonem, żeby się rozglądać', 3000);
+  if (mode === 'screen') say(pad ? 'Gaz: lewa gałka w górę albo RT. Samolot sam wystartuje' : 'Gaz: lewe kółko przesuń w górę. Samolot sam wystartuje. Prawym kółkiem skręcasz', 6000);
   resize();
 }
 let wake = null;
@@ -5593,6 +5595,7 @@ function loop(t, frame) {
   readInput(dt);
   if (!menuOpen) { acc += dt; while (acc > 1 / 120) { step(1 / 120); acc -= 1 / 120; } }
   if (st.crashed && now - st.crashed > 3500) resetPlane();
+  if (mode === 'screen' && !menuOpen && sticksOn === !!pad) { sticksOn = !pad; $('#stL').style.display = $('#stR').style.display = sticksOn ? 'block' : 'none'; }
   plane.position.copy(st.pos); plane.quaternion.copy(st.q);
   surf.prop.rotation.z += dt * (5 + st.thr * 120); surf.disc.visible = st.thr > 0.15;
   surf.ailL.rotation.x = inp.roll * 0.35; surf.ailR.rotation.x = -inp.roll * 0.35; surf.ele.rotation.x = -inp.pitch * 0.4; surf.rud.rotation.y = -inp.yaw * 0.4;
