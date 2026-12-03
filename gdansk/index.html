@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>FPV Gdańsk</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font:16px/1.3 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;touch-action:none}
+canvas{display:block}
+#load{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#10202c;z-index:50}
+#load h1{margin:0;font-size:28px}
+#bar{width:min(320px,80vw);height:10px;border-radius:5px;background:#2a3d4b;overflow:hidden}
+#bar i{display:block;height:100%;width:0;background:#4fc3f7;transition:width .2s}
+#hud{position:fixed;left:12px;top:10px;font-weight:600;text-shadow:0 1px 3px #000;font-size:15px;pointer-events:none;z-index:5}
+#hud b{font-size:22px}
+#mode{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:6px;background:#1e88e5cc;font-size:13px}
+#btns{position:fixed;right:10px;top:10px;display:flex;gap:8px;z-index:6}
+.b{background:#000a;border:2px solid #fff6;color:#fff;border-radius:12px;padding:8px 12px;font-size:15px;font-weight:600;cursor:pointer}
+#map{position:fixed;right:10px;top:62px;width:130px;height:130px;border-radius:10px;border:2px solid #fff6;z-index:5;pointer-events:none}
+#msg{position:fixed;left:50%;top:22%;transform:translateX(-50%);padding:10px 18px;border-radius:12px;background:#000b;font-size:20px;font-weight:700;opacity:0;transition:opacity .3s;pointer-events:none;z-index:8;text-align:center;max-width:90vw}
+#crash{position:fixed;inset:0;background:radial-gradient(#0000,#c00a);opacity:0;pointer-events:none;transition:opacity .2s;z-index:4}
+#help{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#000b;border-radius:14px;padding:10px 16px;font-size:14px;z-index:7;text-align:center;line-height:1.5;max-width:94vw;pointer-events:none;transition:opacity .6s}
+.st{position:fixed;bottom:22px;width:150px;height:150px;border-radius:50%;background:#ffffff18;border:2px solid #fff5;z-index:6;touch-action:none}
+.st i{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px;border-radius:50%;background:#fffb;pointer-events:none}
+.st span{position:absolute;left:0;right:0;top:-22px;text-align:center;font-size:12px;opacity:.8;pointer-events:none}
+#stL{left:22px}#stR{right:22px}
+#menu{position:fixed;inset:0;background:#000c;z-index:20;display:none;align-items:center;justify-content:center;overflow:auto}
+#menu .p{background:#17242e;border-radius:18px;padding:18px;width:min(560px,94vw);max-height:94vh;overflow:auto}
+#menu h2{margin:4px 0 10px;font-size:20px}
+#menu .row{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+#menu button{flex:1 1 140px;padding:12px;font-size:16px;border-radius:12px;border:2px solid #fff3;background:#263845;color:#fff;font-weight:600}
+#menu button.on{background:#1e88e5;border-color:#90caf9}
+#menu button:focus{outline:3px solid #ffeb3b}
+.vr #hud,.vr #btns,.vr #map,.vr .st,.vr #help{display:none}
+.vr #msg{top:40%}
+</style>
+</head>
+<body>
+<div id="load"><h1>🚁 FPV Gdańsk</h1><div id="lt">Ładuję miasto…</div><div id="bar"><i></i></div><div style="font-size:11px;opacity:.6;position:absolute;bottom:10px">Mapa: © OpenStreetMap contributors</div></div>
+<div id="hud"><b id="spd">0</b> km/h &nbsp; <b id="alt">0</b> m<br><span id="mode">ŁATWY</span> <span id="pad"></span></div>
+<div id="btns"><button class="b" id="bCam">🎥</button><button class="b" id="bVR">👓 VR</button><button class="b" id="bMenu">☰ Menu</button></div>
+<canvas id="map" width="130" height="130"></canvas>
+<div id="crash"></div>
+<div id="msg"></div>
+<div id="help"></div>
+<div class="st" id="stL"><span>góra/dół · obrót</span><i></i></div>
+<div class="st" id="stR"><span>lot przód/tył/boki</span><i></i></div>
+<div id="menu"><div class="p">
+  <h2>Tryb lotu</h2>
+  <div class="row" id="mModes"></div>
+  <h2>Leć do…</h2>
+  <div class="row" id="mPlaces"></div>
+  <h2>Widok</h2>
+  <div class="row"><button id="mCam">Kamera: FPV</button><button id="mVR">👓 Gogle VR</button></div>
+  <h2>Jakość obrazu</h2>
+  <div class="row" id="mQ"></div>
+  <div class="row"><button id="mInv">Odwróć przód/tył: NIE</button><button id="mOld">⬅ Stary symulator samolotu</button></div>
+  <div class="row"><button id="mClose" class="on">▶ Lataj dalej</button></div>
+  <div style="font-size:11px;opacity:.6">Mapa: © OpenStreetMap contributors (ODbL), Overture Maps Foundation, AWS Terrain Tiles</div>
+</div></div>
+<script src="three.min.js"></script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const V3 = THREE.Vector3, Q = THREE.Quaternion, E = THREE.Euler;
+const LON0 = 18.64, LAT0 = 54.3725, KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KZ = 110574;
+const geo = (lat, lon) => [(lon - LON0) * KX, -(lat - LAT0) * KZ];
+
+/* ---------- settings ---------- */
+const S = Object.assign({mode:0, cam:0, q:1, inv:false}, (() => { try { return JSON.parse(localStorage.fpvGdansk || '{}'); } catch (e) { return {}; } })());
+const save = () => { try { localStorage.fpvGdansk = JSON.stringify(S); } catch (e) {} };
+const MODES = [
+  {n:'ŁATWY', d:'Dron sam trzyma wysokość. Najprostszy.', tilt:30, boost:45, up:8},
+  {n:'SPORT', d:'Szybciej, mocniejsze przechyły.', tilt:50, boost:60, up:20},
+  {n:'AKRO', d:'Prawdziwe FPV: bez poziomowania, salta.', up:28},
+];
+const QUAL = [{n:'Niska', pr:0.7, far:1400}, {n:'Średnia', pr:1, far:2400}, {n:'Wysoka', pr:1.5, far:4000}];
+const PLACES = [
+  {n:'Żuraw i Motława', p:[54.3512, 18.6622], a:45, l:[54.3497, 18.6528]},
+  {n:'Długi Targ', p:[54.3484, 18.6585], a:30, l:[54.3487, 18.6524]},
+  {n:'Stocznia', p:[54.3570, 18.6560], a:60, l:[54.3640, 18.6470]},
+  {n:'Stadion', p:[54.3840, 18.6330], a:70, l:[54.3898, 18.6403]},
+  {n:'Westerplatte', p:[54.4010, 18.6600], a:60, l:[54.4068, 18.6672]},
+  {n:'Olivia Star', p:[54.3975, 18.5800], a:90, l:[54.4034, 18.5706]},
+  {n:'Góra Gradowa', p:[54.3455, 18.6360], a:80, l:[54.3490, 18.6530]},
+  {n:'Plaża Brzeźno', p:[54.4080, 18.6200], a:40, l:[54.4140, 18.6350]},
+];
+
+/* ---------- renderer ---------- */
+const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const SKY = new THREE.Color(0xb9d4e8);
+scene.background = SKY;
+scene.fog = new THREE.Fog(SKY, 400, 2400);
+const camera = new THREE.PerspectiveCamera(95, 1, 0.1, 6000);
+const stereo = new THREE.StereoCamera();
+scene.add(new THREE.HemisphereLight(0xdbeeff, 0x707060, 0.75));
+const sun = new THREE.DirectionalLight(0xfff4e0, 0.75); sun.position.set(-0.5, 0.8, 0.35); scene.add(sun);
+// sky dome
+const skyMat = new THREE.ShaderMaterial({side:THREE.BackSide, depthWrite:false, fog:false,
+  uniforms:{top:{value:new THREE.Color(0x4f8fd0)}, hor:{value:SKY}},
+  vertexShader:'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'uniform vec3 top,hor;varying vec3 p;void main(){float t=clamp(p.y*2.2,0.,1.);gl_FragColor=vec4(mix(hor,top,pow(t,.7)),1.);}'});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), skyMat); sky.renderOrder = -1; sky.frustumCulled = false; scene.add(sky);
+
+function resize() {
+  const pr = Math.min(devicePixelRatio || 1, 2) * QUAL[S.q].pr;
+  renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+}
+function applyQuality() {
+  const f = QUAL[S.q].far; camera.far = f * 1.6; scene.fog.near = f * 0.18; scene.fog.far = f; camera.updateProjectionMatrix();
+  sky.scale.setScalar(f * 1.4); resize();
+}
+addEventListener('resize', resize);
+
+/* ---------- world data ---------- */
+let G, HALF, Hg, Wm, groundGrid;
+function groundAt(x, z) {
+  if (!groundGrid) return 0;
+  const s = (G - 1) / (2 * HALF);
+  let fx = clamp((x + HALF) * s, 0, G - 1.001), fz = clamp((z + HALF) * s, 0, G - 1.001);
+  const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, g = groundGrid;
+  return g[j * G + i] * (1 - u) * (1 - v) + g[j * G + i + 1] * u * (1 - v) + g[(j + 1) * G + i] * (1 - u) * v + g[(j + 1) * G + i + 1] * u * v;
+}
+// buildings for collision
+const B = {n:0, base:null, top:null, rings:[], bb:null, cell:new Map(), CS:60};
+function cellKey(i, j) { return i * 100000 + j; }
+function pip(r, x, z) {
+  let c = false;
+  for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+    const xi = r[i], zi = r[i + 1], xj = r[j], zj = r[j + 1];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+function hitBuilding(x, y, z, pad = 0.4) {
+  const k = cellKey(Math.floor(x / B.CS), Math.floor(z / B.CS)), lst = B.cell.get(k);
+  if (!lst) return -1;
+  for (const id of lst) {
+    if (y > B.top[id] + pad || y < B.base[id] - 5) continue;
+    const b = B.bb, o = id * 4;
+    if (x < b[o] - pad || x > b[o + 2] + pad || z < b[o + 1] - pad || z > b[o + 3] + pad) continue;
+    const rs = B.rings[id];
+    if (pip(rs[0], x, z) || pip(rs[0], x + pad, z) || pip(rs[0], x - pad, z) || pip(rs[0], x, z + pad) || pip(rs[0], x, z - pad)) {
+      let inHole = false; for (let h = 1; h < rs.length; h++) if (pip(rs[h], x, z)) inHole = true;
+      if (!inHole) return id;
+    }
+  }
+  return -1;
+}
+
+const setP = (t, f) => { $('#lt').textContent = t; $('#bar i').style.width = (f * 100) + '%'; };
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+async function loadWorld() {
+  setP('Pobieram mapę Gdańska…', 0.05);
+  const res = await fetch('gdansk.dat');
+  if (!res.ok) throw new Error('Brak pliku mapy (' + res.status + ')');
+  let buf;
+  const raw = await res.arrayBuffer();
+  const u8 = new Uint8Array(raw);
+  if (u8[0] === 0x1f && u8[1] === 0x8b) {
+    buf = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  } else buf = raw;
+  setP('Buduję teren…', 0.2);
+  const hdr = new Uint32Array(buf, 0, 6), nb = hdr[0], ns = hdr[1]; G = hdr[2]; HALF = hdr[3];
+  let off = 24; const al = n => { const o = off; off += n + ((4 - n % 4) % 4); return o; };
+  const Hq = new Uint16Array(buf, al(G * G * 2), G * G);
+  const wm = new Uint8Array(buf, al(G * G), G * G);
+  const hs = new Uint16Array(buf, al(nb * 2), nb);
+  const cs = new Uint8Array(buf, al(nb), nb);
+  const st = new Int16Array(buf, al(ns * 2), ns);
+  groundGrid = new Float32Array(G * G);
+  for (let i = 0; i < G * G; i++) { const h = Hq[i] / 10 - 10; groundGrid[i] = wm[i] ? -0.6 : Math.max(h, 0.8); }
+  // terrain mesh
+  const tg = new THREE.PlaneGeometry(2 * HALF, 2 * HALF, G - 1, G - 1); tg.rotateX(-Math.PI / 2);
+  const pa = tg.attributes.position;
+  for (let i = 0; i < pa.count; i++) pa.setY(i, groundAt(pa.getX(i), pa.getZ(i)));
+  tg.computeVertexNormals();
+  const tex = await new Promise((ok, bad) => new THREE.TextureLoader().load('teren.jpg', ok, undefined, () => bad(new Error('Brak tekstury terenu'))));
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const terrain = new THREE.Mesh(tg, new THREE.MeshLambertMaterial({map:tex}));
+  scene.add(terrain);
+  // sea plane + surrounding land
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), new THREE.MeshLambertMaterial({color:0x3d6f86}));
+  water.rotation.x = -Math.PI / 2; water.position.y = -0.3; scene.add(water);
+  // land around the map (sea lies north and north-east)
+  const out = new THREE.Shape(); out.moveTo(-30000, -HALF); out.lineTo(HALF, -HALF); out.lineTo(HALF, -1800); out.lineTo(30000, -1800); out.lineTo(30000, 30000); out.lineTo(-30000, 30000); out.lineTo(-30000, -HALF);
+  const hole = new THREE.Path(); hole.moveTo(-HALF + 8, -HALF + 8); hole.lineTo(-HALF + 8, HALF - 8); hole.lineTo(HALF - 8, HALF - 8); hole.lineTo(HALF - 8, -HALF + 8); hole.lineTo(-HALF + 8, -HALF + 8); out.holes.push(hole);
+  const og = new THREE.ShapeGeometry(out); og.rotateX(Math.PI / 2);
+  const outer = new THREE.Mesh(og, new THREE.MeshLambertMaterial({color:0x8a9a6e, side:THREE.DoubleSide})); outer.position.y = 0.2; scene.add(outer);
+  await tick();
+  setP('Stawiam budynki…', 0.3);
+  await buildCity(nb, hs, cs, st);
+  addLandmarks();
+}
+
+/* ---------- buildings ---------- */
+function makeWindowTex() {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64);
+  x.fillStyle = '#5c6670'; x.fillRect(18, 20, 28, 30);
+  x.fillStyle = '#7d8b96'; x.fillRect(20, 22, 24, 12);
+  x.fillStyle = '#e8e8e8'; x.fillRect(0, 58, 64, 6);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+  return t;
+}
+const PAL = {
+  0:[[.86,.83,.76],[.8,.8,.78],[.9,.87,.8]],
+  1:[[.62,.32,.24],[.58,.29,.22]],
+  2:[[.64,.66,.68],[.58,.6,.6],[.7,.68,.62]],
+  3:[[.62,.6,.56],[.55,.55,.53]],
+  4:[[.9,.88,.8],[.82,.83,.84],[.93,.86,.66],[.8,.86,.9],[.92,.8,.72],[.86,.9,.82]],
+  5:[[.95,.93,.88],[.9,.84,.72],[.84,.82,.78],[.93,.9,.8]],
+  6:[[.68,.76,.84],[.78,.8,.82],[.6,.7,.78],[.86,.84,.8]],
+  7:[[.93,.78,.52],[.86,.55,.45],[.74,.85,.74],[.96,.92,.8],[.7,.78,.9],[.93,.72,.72],[.8,.44,.32],[.96,.86,.6],[.85,.9,.94]],
+};
+const ROOF = {0:[.52,.5,.48], 1:[.32,.2,.16], 2:[.48,.49,.5], 3:[.42,.42,.42], 4:[.5,.5,.5], 5:[.55,.27,.19], 6:[.45,.47,.5], 7:[.56,.27,.18]};
+async function buildCity(nb, hs, cs, st) {
+  const NC = 16, CW = 2 * HALF / NC;
+  const chunks = [];
+  for (let i = 0; i < NC * NC; i++) chunks.push({p:[], c:[], u:[], idx:[], n:0});
+  B.n = nb; B.base = new Float32Array(nb); B.top = new Float32Array(nb); B.bb = new Float32Array(nb * 4);
+  const sunD = new V3(-0.5, 0.8, 0.35).normalize();
+  let k = 0;
+  const tmp = [];
+  for (let b = 0; b < nb; b++) {
+    const nr = st[k++], rings = [];
+    for (let r = 0; r < nr; r++) {
+      const n = st[k++], a = new Float32Array(n * 2);
+      for (let i = 0; i < n * 2; i++) a[i] = st[k++] / 5;
+      rings.push(a);
+    }
+    B.rings.push(rings);
+    const o = rings[0];
+    let mnx = 1e9, mnz = 1e9, mxx = -1e9, mxz = -1e9, gmin = 1e9, gsum = 0;
+    for (let i = 0; i < o.length; i += 2) {
+      const x = o[i], z = o[i + 1];
+      mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mnz = Math.min(mnz, z); mxz = Math.max(mxz, z);
+      const g = groundAt(x, z); gmin = Math.min(gmin, g); gsum += g;
+    }
+    const h = hs[b] / 10, cls = cs[b];
+    const base = gmin - 1.5, top = gsum / (o.length / 2) + h;
+    B.base[b] = base; B.top[b] = top; B.bb.set([mnx, mnz, mxx, mxz], b * 4);
+    for (let ci = Math.floor(mnx / B.CS); ci <= Math.floor(mxx / B.CS); ci++)
+      for (let cj = Math.floor(mnz / B.CS); cj <= Math.floor(mxz / B.CS); cj++) {
+        const kk = cellKey(ci, cj); let l = B.cell.get(kk); if (!l) B.cell.set(kk, l = []); l.push(b);
+      }
+    // geometry
+    const ch = chunks[clamp(Math.floor((o[1] + HALF) / CW), 0, NC - 1) * NC + clamp(Math.floor((o[0] + HALF) / CW), 0, NC - 1)];
+    const pal = PAL[cls], hsh = (b * 2654435761) >>> 0, col = pal[hsh % pal.length];
+    const vr = 0.92 + ((hsh >>> 8) % 100) / 1000 * 1.6;
+    const win = h >= 6 && cls !== 3;
+    for (let r = 0; r < rings.length; r++) {
+      const a = rings[r], n = a.length / 2;
+      let ar = 0; for (let i = 0; i < n; i++) { const j = (i + 1) % n; ar += a[i * 2] * a[j * 2 + 1] - a[j * 2] * a[i * 2 + 1]; }
+      const sg = (ar > 0 ? 1 : -1) * (r === 0 ? 1 : -1);
+      let dist = 0;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, x0 = a[i * 2], z0 = a[i * 2 + 1], x1 = a[j * 2], z1 = a[j * 2 + 1];
+        const dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz); if (len < 0.01) continue;
+        const nx = sg * dz / len, nz = -sg * dx / len;
+        const sh = (0.62 + 0.38 * Math.max(0, nx * sunD.x + nz * sunD.z) / Math.hypot(sunD.x, sunD.z)) * vr;
+        const v0 = ch.n;
+        ch.p.push(x0, base, z0, x1, base, z1, x1, top, z1, x0, top, z0);
+        for (let q = 0; q < 4; q++) { const dark = q < 2 ? 0.8 : 1; ch.c.push(col[0] * sh * dark, col[1] * sh * dark, col[2] * sh * dark); }
+        if (win) { const u0 = Math.round(dist / 4.2 * 8) / 8, u1 = u0 + Math.max(1, Math.round(len / 4.2)), vv = (top - base) / 3.3; ch.u.push(u0, 0, u1, 0, u1, vv, u0, vv); }
+        else ch.u.push(0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05, 0.05);
+        dist += len;
+        // winding: front face must face outward normal
+        // (x1-x0, 0, z1-z0) x (0, 1, 0) = (-dz, 0, dx); outward is (nx,nz)
+        const w = (-dz * nx + dx * nz) > 0;
+        if (w) ch.idx.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3); else ch.idx.push(v0, v0 + 2, v0 + 1, v0, v0 + 3, v0 + 2);
+        ch.n += 4;
+      }
+    }
+    // roof
+    const contour = [], holes = [];
+    for (let i = 0; i < o.length; i += 2) contour.push(new THREE.Vector2(o[i], o[i + 1]));
+    for (let r = 1; r < rings.length; r++) { const hh = []; for (let i = 0; i < rings[r].length; i += 2) hh.push(new THREE.Vector2(rings[r][i], rings[r][i + 1])); holes.push(hh); }
+    let tris;
+    try { tris = THREE.ShapeUtils.triangulateShape(contour, holes); } catch (e) { tris = []; }
+    const all = contour.concat(...holes), v0 = ch.n, rc = ROOF[cls];
+    const rv = 0.9 + ((hsh >>> 4) % 20) / 100;
+    for (const p of all) { ch.p.push(p.x, top, p.y); ch.c.push(rc[0] * rv, rc[1] * rv, rc[2] * rv); ch.u.push(0.05, 0.05); }
+    for (const t of tris) {
+      const A = all[t[0]], Bv = all[t[1]], C = all[t[2]];
+      // normal y of (B-A)x(C-A) = (C.x-A.x)*(B.z-A.z) - (B.x-A.x)*(C.z-A.z)
+      const ny = (C.x - A.x) * (Bv.y - A.y) - (Bv.x - A.x) * (C.y - A.y);
+      if (ny > 0) ch.idx.push(v0 + t[0], v0 + t[1], v0 + t[2]); else ch.idx.push(v0 + t[0], v0 + t[2], v0 + t[1]);
+    }
+    ch.n += all.length;
+    if (b % 2500 === 0) { setP('Stawiam budynki… ' + Math.round(b / nb * 100) + '%', 0.3 + 0.65 * b / nb); await tick(); }
+  }
+  const mat = new THREE.MeshBasicMaterial({vertexColors:true, map:makeWindowTex()});
+  B.chunks = [];
+  for (let i = 0; i < chunks.length; i++) {
+    const ch = chunks[i]; if (!ch.n) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ch.p), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(ch.c), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(ch.u), 2));
+    g.setIndex(new THREE.BufferAttribute(ch.n > 65535 ? new Uint32Array(ch.idx) : new Uint16Array(ch.idx), 1));
+    g.computeBoundingSphere();
+    const m = new THREE.Mesh(g, mat); m.matrixAutoUpdate = false; scene.add(m); B.chunks.push(m);
+    chunks[i] = null;
+  }
+}
+// extra tall landmarks that the map data lacks (towers)
+const EXTRA = [];
+function addLandmarks() {
+  const brick = new THREE.MeshLambertMaterial({color:0x9a4a35}), dark = new THREE.MeshLambertMaterial({color:0x3f5a4a}), gold = new THREE.MeshLambertMaterial({color:0xc9a24a});
+  const tower = (lat, lon, w, h, spire, mat, smat) => {
+    const [x, z] = geo(lat, lon), g0 = groundAt(x, z);
+    const t = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), mat); t.position.set(x, g0 + h / 2, z); scene.add(t);
+    if (spire) { const s = new THREE.Mesh(new THREE.ConeGeometry(w * 0.45, spire, 8), smat); s.position.set(x, g0 + h + spire / 2, z); scene.add(s); }
+    EXTRA.push({x, z, r:w * 0.75, top:g0 + h + spire * 0.6});
+  };
+  tower(54.34975, 18.65225, 22, 78, 4, brick, brick);   // Bazylika Mariacka
+  tower(54.34867, 18.65245, 10, 55, 26, brick, gold);   // Ratusz Głównego Miasta
+  tower(54.35113, 18.64838, 9, 50, 18, brick, dark);    // Kościół św. Katarzyny
+}
+
+/* ---------- drone model (third person) ---------- */
+const drone = new THREE.Group();
+{
+  const m1 = new THREE.MeshLambertMaterial({color:0x222222}), m2 = new THREE.MeshLambertMaterial({color:0xff5722}), m3 = new THREE.MeshBasicMaterial({color:0x99ccff, transparent:true, opacity:0.35});
+  drone.add(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.22), m2));
+  for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.32), m1); arm.position.set(x * 0.08, 0, z * 0.08); arm.rotation.y = Math.atan2(x, z); drone.add(arm);
+    const pr = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.005, 16), m3); pr.position.set(x * 0.115, 0.03, z * 0.115); drone.add(pr);
+  }
+  drone.scale.setScalar(3);
+  scene.add(drone);
+}
+
+/* ---------- flight state ---------- */
+const st = {p:new V3(), v:new V3(), q:new Q(), w:new V3(), yaw:0, pitch:0, roll:0, crashed:0, thrust:0, safe:[], safeT:0};
+function teleport(i) {
+  const P = PLACES[i]; const [x, z] = geo(...P.p), [lx, lz] = geo(...P.l);
+  st.p.set(x, Math.max(groundAt(x, z), 0) + P.a, z); st.v.set(0, 0, 0); st.w.set(0, 0, 0);
+  st.yaw = Math.atan2(-(lx - x), -(lz - z)); st.pitch = 0; st.roll = 0;
+  st.q.setFromEuler(new E(0, st.yaw, 0, 'YXZ')); st.crashed = 0; st.safe = []; place = i;
+  say('📍 ' + P.n, 1800);
+}
+let place = 0;
+
+/* ---------- input ---------- */
+const keys = {};
+addEventListener('keydown', e => { keys[e.code] = true; onKey(e.code); });
+addEventListener('keyup', e => { keys[e.code] = false; });
+const dz = (x, d = 0.1) => Math.abs(x) < d ? 0 : Math.sign(x) * (Math.abs(x) - d) / (1 - d);
+const expo = (x, e = 0.4) => x * (1 - e + e * x * x);
+const touch = {L:{x:0, y:0}, R:{x:0, y:0}};
+let pad = null, prevBtn = [], lastInput = 0;
+const inp = {thr:0, yaw:0, pitch:0, roll:0, boost:0};
+function pollPad() {
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  return pad = pads.find(p => p.mapping === 'standard') || pads[0] || null;
+}
+function readInput() {
+  let thr = 0, yaw = 0, pitch = 0, roll = 0, boost = 0;
+  const g = pollPad();
+  document.body.classList.toggle('haspad', !!g);
+  if (g) {
+    const a = i => dz(g.axes[i] || 0), b = i => g.buttons[i] ? (g.buttons[i].value || (g.buttons[i].pressed ? 1 : 0)) : 0;
+    thr = -a(1); yaw = a(0); roll = a(2); pitch = a(3); boost = b(7);
+    if (b(6) > 0.3) thr -= b(6);
+    const pressed = g.buttons.map(x => x.pressed), edge = i => pressed[i] && !prevBtn[i];
+    if (pressed.some(Boolean) || Math.abs(thr) + Math.abs(yaw) + Math.abs(roll) + Math.abs(pitch) > 0) { lastInput = performance.now(); audioOn(); }
+    if (menuOpen) {
+      if (edge(12) || edge(14)) moveFocus(-1); if (edge(13) || edge(15)) moveFocus(1);
+      if (edge(0) && document.activeElement && document.activeElement.tagName === 'BUTTON') document.activeElement.click();
+      if (edge(1) || edge(9)) toggleMenu(false);
+    } else {
+      if (edge(0)) respawnHere();
+      if (edge(1)) nextCam();
+      if (edge(2)) setMode((S.mode + 1) % 3);
+      if (edge(3)) vr ? recenter() : toggleVR();
+      if (edge(4)) teleport((place + PLACES.length - 1) % PLACES.length);
+      if (edge(5)) teleport((place + 1) % PLACES.length);
+      if (edge(12)) camTilt(5); if (edge(13)) camTilt(-5);
+      if (edge(9) || edge(8)) toggleMenu(true);
+    }
+    prevBtn = pressed;
+  }
+  if (keys.KeyW) thr += 1; if (keys.KeyS) thr -= 1; if (keys.KeyA) yaw -= 1; if (keys.KeyD) yaw += 1;
+  if (keys.ArrowUp) pitch -= 1; if (keys.ArrowDown) pitch += 1; if (keys.ArrowLeft) roll -= 1; if (keys.ArrowRight) roll += 1;
+  if (keys.ShiftLeft || keys.ShiftRight) boost = 1;
+  thr += -touch.L.y; yaw += touch.L.x; roll += touch.R.x; pitch += touch.R.y;
+  if (S.inv) pitch = -pitch;
+  inp.thr = clamp(thr, -1, 1); inp.yaw = expo(clamp(yaw, -1, 1), 0.3); inp.pitch = expo(clamp(pitch, -1, 1)); inp.roll = expo(clamp(roll, -1, 1)); inp.boost = clamp(boost, 0, 1);
+}
+function onKey(c) {
+  lastInput = performance.now(); audioOn();
+  if (c === 'KeyM' || c === 'Escape') toggleMenu(); if (c === 'KeyC') nextCam(); if (c === 'KeyR') respawnHere();
+  if (c === 'Digit1') setMode(0); if (c === 'Digit2') setMode(1); if (c === 'Digit3') setMode(2);
+  if (c === 'KeyN') teleport((place + 1) % PLACES.length);
+}
+function stickSetup(el, key) {
+  const knob = el.querySelector('i'); let id = null;
+  const upd = e => {
+    const rc = el.getBoundingClientRect(), x = clamp((e.clientX - rc.left) / rc.width * 2 - 1, -1, 1), y = clamp((e.clientY - rc.top) / rc.height * 2 - 1, -1, 1);
+    touch[key].x = dz(x, 0.08); touch[key].y = dz(y, 0.08); knob.style.transform = `translate(${x * 45}px,${y * 45}px)`;
+  };
+  el.addEventListener('pointerdown', e => { id = e.pointerId; el.setPointerCapture(id); upd(e); lastInput = performance.now(); audioOn(); e.preventDefault(); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === id) upd(e); });
+  const end = () => { id = null; touch[key].x = 0; touch[key].y = 0; knob.style.transform = ''; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+stickSetup($('#stL'), 'L'); stickSetup($('#stR'), 'R');
+addEventListener('gamepadconnected', e => { say('🎮 Pad połączony!', 2000); showHelp(); });
+addEventListener('gamepaddisconnected', () => say('Pad rozłączony – użyj drążków na ekranie', 2500));
+
+/* ---------- head tracking + VR ---------- */
+let vr = false;
+const head = {raw:new Q(), off:new Q(), got:false};
+const qX = new Q(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)), zee = new V3(0, 0, 1);
+function onOrient(ev) {
+  if (ev.alpha == null) return;
+  const d = Math.PI / 180, so = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  head.raw.setFromEuler(new E(ev.beta * d, ev.alpha * d, -ev.gamma * d, 'YXZ')).multiply(qX).multiply(new Q().setFromAxisAngle(zee, -so * d));
+  if (!head.got) { head.got = true; recenter(); }
+}
+function recenter() {
+  if (!head.got) return;
+  const f = new V3(0, 0, -1).applyQuaternion(head.raw);
+  head.off.setFromAxisAngle(new V3(0, 1, 0), -Math.atan2(-f.x, -f.z));
+  say('Widok wyśrodkowany', 900);
+}
+async function toggleVR() {
+  vr = !vr; document.body.classList.toggle('vr', vr);
+  if (vr) {
+    try { await document.documentElement.requestFullscreen(); } catch (e) {}
+    try { await screen.orientation.lock('landscape'); } catch (e) {}
+    try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+    addEventListener('deviceorientation', onOrient);
+    say('👓 Włóż telefon do gogli. Pad: Y = wyśrodkuj, Start = menu', 3500);
+  } else {
+    removeEventListener('deviceorientation', onOrient); head.got = false;
+    try { document.exitFullscreen && document.fullscreenElement && document.exitFullscreen(); } catch (e) {}
+  }
+  updMenu();
+}
+
+/* ---------- UI ---------- */
+let msgT = 0;
+function say(t, ms = 1500) { const m = $('#msg'); m.innerHTML = t; m.style.opacity = 1; clearTimeout(msgT); msgT = setTimeout(() => m.style.opacity = 0, ms); }
+const CAMS = ['FPV', 'Za dronem'];
+function nextCam() { S.cam = (S.cam + 1) % 2; save(); say('🎥 ' + CAMS[S.cam], 900); updMenu(); }
+let tiltAdj = 0;
+function camTilt(d) { tiltAdj = clamp(tiltAdj + d, -20, 30); say('Kąt kamery ' + (MODES[S.mode].up + tiltAdj) + '°', 800); }
+function setMode(m) {
+  S.mode = m; save(); $('#mode').textContent = MODES[m].n; say(MODES[m].n + '<br><small>' + MODES[m].d + '</small>', 2200); updMenu();
+  if (m === 2) { st.w.set(0, 0, 0); } else { const e = new E().setFromQuaternion(st.q, 'YXZ'); st.yaw = e.y; st.pitch = e.x; st.roll = e.z; }
+}
+function respawnHere() { const e = new E().setFromQuaternion(st.q, 'YXZ'); st.yaw = e.y; st.pitch = 0; st.roll = 0; st.v.set(0, 0, 0); st.w.set(0, 0, 0); st.q.setFromEuler(new E(0, st.yaw, 0, 'YXZ')); st.crashed = 0; if (st.p.y < groundAt(st.p.x, st.p.z) + 3) st.p.y += 10; say('Wyprostowany ✔', 800); }
+let menuOpen = false;
+function toggleMenu(o = !menuOpen) { menuOpen = o; $('#menu').style.display = o ? 'flex' : 'none'; if (o) { updMenu(); setTimeout(() => $('#mClose').focus(), 30); } }
+function moveFocus(d) {
+  const bs = $$('#menu button'), i = bs.indexOf(document.activeElement);
+  bs[(i + d + bs.length) % bs.length].focus();
+}
+function updMenu() {
+  $('#mModes').innerHTML = ''; MODES.forEach((m, i) => { const b = document.createElement('button'); b.textContent = m.n; b.className = i === S.mode ? 'on' : ''; b.onclick = () => { setMode(i); toggleMenu(false); }; $('#mModes').append(b); });
+  $('#mPlaces').innerHTML = ''; PLACES.forEach((p, i) => { const b = document.createElement('button'); b.textContent = p.n; b.onclick = () => { teleport(i); toggleMenu(false); }; $('#mPlaces').append(b); });
+  $('#mQ').innerHTML = ''; QUAL.forEach((q, i) => { const b = document.createElement('button'); b.textContent = q.n; b.className = i === S.q ? 'on' : ''; b.onclick = () => { S.q = i; save(); applyQuality(); updMenu(); }; $('#mQ').append(b); });
+  $('#mCam').textContent = 'Kamera: ' + CAMS[S.cam]; $('#mVR').textContent = vr ? '👓 Wyłącz gogle' : '👓 Gogle VR';
+  $('#mInv').textContent = 'Odwróć przód/tył: ' + (S.inv ? 'TAK' : 'NIE');
+}
+$('#mCam').onclick = nextCam; $('#mVR').onclick = () => { toggleMenu(false); toggleVR(); };
+$('#mInv').onclick = () => { S.inv = !S.inv; save(); updMenu(); };
+$('#mClose').onclick = () => toggleMenu(false);
+$('#mOld').onclick = () => location.href = '../';
+$('#bMenu').onclick = () => toggleMenu(true); $('#bCam').onclick = nextCam; $('#bVR').onclick = toggleVR;
+renderer.domElement.addEventListener('pointerdown', () => { audioOn(); if (vr) recenter(); });
+function showHelp() {
+  const h = $('#help');
+  h.innerHTML = pollPad()
+    ? '🎮 <b>Lewa gałka</b>: w górę/w dół + obrót &nbsp; <b>Prawa gałka</b>: lot przód/tył/boki<br><b>RT</b> turbo · <b>A</b> wyprostuj · <b>B</b> kamera · <b>X</b> tryb · <b>Y</b> gogle · <b>LB/RB</b> inne miejsce · <b>Start</b> menu'
+    : '👆 <b>Lewy krąg</b>: w górę/w dół + obrót &nbsp; <b>Prawy krąg</b>: lot przód/tył/boki<br>Masz pad Xbox? Połącz go przez Bluetooth i naciśnij dowolny przycisk.';
+  h.style.opacity = 1; clearTimeout(h._t); h._t = setTimeout(() => h.style.opacity = 0, 12000);
+}
+
+/* ---------- audio ---------- */
+let ac = null, osc, osc2, gain;
+function audioOn() {
+  if (ac) { if (ac.state === 'suspended') ac.resume(); return; }
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    gain = ac.createGain(); gain.gain.value = 0; const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1600;
+    osc = ac.createOscillator(); osc.type = 'sawtooth'; osc2 = ac.createOscillator(); osc2.type = 'square';
+    const g2 = ac.createGain(); g2.gain.value = 0.3;
+    osc.connect(f); osc2.connect(g2); g2.connect(f); f.connect(gain); gain.connect(ac.destination); osc.start(); osc2.start();
+  } catch (e) { ac = null; }
+}
+
+/* ---------- physics ---------- */
+const GRAV = 9.81, up = new V3(), tmpQ = new Q(), tmpV = new V3(), fwd = new V3();
+function step(dt) {
+  const M = MODES[S.mode];
+  if (st.crashed > 0) {
+    st.crashed -= dt;
+    if (st.crashed <= 0) {
+      const s = st.safe[0] || {p:st.p.clone(), yaw:st.yaw};
+      st.p.copy(s.p); st.p.y += 4; st.yaw = s.yaw; st.pitch = st.roll = 0; st.v.set(0, 0, 0); st.w.set(0, 0, 0);
+      st.q.setFromEuler(new E(0, st.yaw, 0, 'YXZ')); st.safe = [];
+      for (let i = 0; i < 40 && (hitBuilding(st.p.x, st.p.y, st.p.z, 2) >= 0 || st.p.y < groundAt(st.p.x, st.p.z) + 2); i++) st.p.y += 5;
+      $('#crash').style.opacity = 0; say('Lecimy dalej!', 900);
+    }
+    return;
+  }
+  let T;
+  if (S.mode < 2) {
+    const maxT = (M.tilt + (M.boost - M.tilt) * inp.boost) * Math.PI / 180;
+    st.yaw -= inp.yaw * 2.2 * dt;
+    const tp = inp.pitch * maxT, tr = -inp.roll * maxT, k = 1 - Math.exp(-dt * 7);
+    st.pitch += (tp - st.pitch) * k; st.roll += (tr - st.roll) * k;
+    st.q.setFromEuler(new E(st.pitch, st.yaw, st.roll, 'YXZ'));
+    up.set(0, 1, 0).applyQuaternion(st.q);
+    if (S.mode === 0) {
+      const vt = inp.thr * (inp.thr > 0 ? 7 : 5);
+      T = (GRAV + 3 * (vt - st.v.y)) / Math.max(up.y, 0.4);
+    } else T = GRAV * (1 + inp.thr * 1.1) / Math.max(up.y, 0.4);
+    T = clamp(T, 0, GRAV * 3.5);
+  } else {
+    const rate = 7;
+    st.w.set(inp.pitch * rate, -inp.yaw * 3, -inp.roll * rate);
+    tmpQ.setFromEuler(new E(st.w.x * dt, st.w.y * dt, st.w.z * dt, 'XYZ')); st.q.multiply(tmpQ).normalize();
+    up.set(0, 1, 0).applyQuaternion(st.q);
+    T = GRAV * clamp(1 + inp.thr * 1.3 + inp.boost * 1.2, 0, 3.5);
+  }
+  st.thrust = T / GRAV;
+  const sp = st.v.length();
+  tmpV.copy(up).multiplyScalar(T); tmpV.y -= GRAV;
+  tmpV.addScaledVector(st.v, -0.12 - 0.011 * sp);
+  st.v.addScaledVector(tmpV, dt);
+  st.p.addScaledVector(st.v, dt);
+  // map bounds
+  const L = HALF - 150;
+  if (Math.abs(st.p.x) > L || Math.abs(st.p.z) > L) {
+    if (Math.abs(st.p.x) > L) { st.v.x -= Math.sign(st.p.x) * 30 * dt; st.p.x = clamp(st.p.x, -L - 50, L + 50); }
+    if (Math.abs(st.p.z) > L) { st.v.z -= Math.sign(st.p.z) * 30 * dt; st.p.z = clamp(st.p.z, -L - 50, L + 50); }
+    if (!st.edge) { say('⛔ Koniec mapy – zawracaj', 1500); st.edge = 1; }
+  } else st.edge = 0;
+  if (st.p.y > 700) { st.p.y = 700; st.v.y = Math.min(st.v.y, 0); }
+  // ground
+  const g = groundAt(st.p.x, st.p.z), floor = Math.max(g, -0.3) + 0.25;
+  if (st.p.y < floor) {
+    const hard = st.v.y < -9 || sp > 14;
+    if (hard) return crash(g < 0 ? '💦 Plusk! Wpadłeś do wody' : '💥 Uderzenie w ziemię');
+    st.p.y = floor; if (st.v.y < 0) st.v.y = 0; st.v.x *= 0.9; st.v.z *= 0.9;
+    if (S.mode === 2) { const e = new E().setFromQuaternion(st.q, 'YXZ'); if (Math.abs(e.x) > 1.2 || Math.abs(e.z) > 1.2) st.q.setFromEuler(new E(0, e.y, 0, 'YXZ')); }
+  }
+  if (hitBuilding(st.p.x, st.p.y, st.p.z) >= 0) return crash('💥 Uderzenie w budynek');
+  for (const x of EXTRA) if (Math.hypot(st.p.x - x.x, st.p.z - x.z) < x.r && st.p.y < x.top) return crash('💥 Uderzenie w wieżę');
+  // safe point history
+  st.safeT += dt;
+  if (st.safeT > 0.5) {
+    st.safeT = 0;
+    if (st.p.y > g + 4 && hitBuilding(st.p.x, st.p.y, st.p.z, 6) < 0) { st.safe.push({p:st.p.clone(), yaw:new E().setFromQuaternion(st.q, 'YXZ').y}); if (st.safe.length > 6) st.safe.shift(); }
+  }
+}
+function crash(t) {
+  st.crashed = 1.6; st.v.set(0, 0, 0); $('#crash').style.opacity = 1; say(t, 1500);
+  try { pad && pad.vibrationActuator && pad.vibrationActuator.playEffect('dual-rumble', {duration:300, strongMagnitude:1, weakMagnitude:0.6}); } catch (e) {}
+  try { navigator.vibrate && navigator.vibrate(200); } catch (e) {}
+}
+
+/* ---------- camera + render ---------- */
+const camQ = new Q(), chase = new V3(), lookQ = new Q();
+let chaseInit = false;
+function updateCamera(dt) {
+  const M = MODES[S.mode];
+  drone.position.copy(st.p); drone.quaternion.copy(st.q);
+  if (S.cam === 0) {
+    drone.visible = false;
+    camQ.copy(st.q).multiply(tmpQ.setFromAxisAngle(new V3(1, 0, 0), (M.up + tiltAdj) * Math.PI / 180));
+    camera.position.copy(st.p);
+  } else {
+    drone.visible = true;
+    const e = new E().setFromQuaternion(st.q, 'YXZ');
+    const yq = new Q().setFromEuler(new E(0, e.y, 0, 'YXZ'));
+    const want = new V3(0, 1.6, 5.5).applyQuaternion(yq).add(st.p);
+    if (!chaseInit) { chase.copy(want); chaseInit = true; }
+    chase.lerp(want, 1 - Math.exp(-dt * 6));
+    const gy = groundAt(chase.x, chase.z) + 0.5; if (chase.y < gy) chase.y = gy;
+    camera.position.copy(chase);
+    const m = new THREE.Matrix4().lookAt(chase, new V3(0, 0.6, 0).add(st.p), new V3(0, 1, 0));
+    camQ.setFromRotationMatrix(m);
+  }
+  if (vr && head.got) { lookQ.copy(head.off).multiply(head.raw); const eh = new E().setFromQuaternion(st.q, 'YXZ'); camera.quaternion.copy(new Q().setFromEuler(new E(0, eh.y, 0, 'YXZ'))).multiply(lookQ); if (S.cam === 0) { const tilt = new Q().setFromEuler(new E(eh.x, 0, eh.z, 'YXZ')); camera.quaternion.copy(new Q().setFromEuler(new E(0, eh.y, 0, 'YXZ')).multiply(tilt).multiply(lookQ)); } }
+  else camera.quaternion.copy(camQ);
+  sky.position.copy(camera.position);
+}
+function render() {
+  const far = QUAL[S.q].far + 600;
+  if (B.chunks) for (const m of B.chunks) { const s = m.geometry.boundingSphere; m.visible = s.center.distanceTo(camera.position) - s.radius < far; }
+  if (!vr) { renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.render(scene, camera); return; }
+  camera.updateMatrixWorld();
+  const w = innerWidth / 2, h = innerHeight;
+  camera.aspect = w / h; camera.fov = 90; camera.updateProjectionMatrix();
+  stereo.aspect = 1; stereo.eyeSep = 0.064; stereo.update(camera);
+  renderer.setScissorTest(true);
+  renderer.setScissor(0, 0, w, h); renderer.setViewport(0, 0, w, h); renderer.render(scene, stereo.cameraL);
+  renderer.setScissor(w, 0, w, h); renderer.setViewport(w, 0, w, h); renderer.render(scene, stereo.cameraR);
+  renderer.setScissorTest(false);
+  camera.aspect = innerWidth / innerHeight; camera.fov = 95; camera.updateProjectionMatrix();
+}
+const mapImg = new Image(); mapImg.src = 'mapa.jpg';
+const mctx = $('#map').getContext('2d');
+function drawMap() {
+  const W = 130; mctx.drawImage(mapImg, 0, 0, W, W);
+  const x = (st.p.x + HALF) / (2 * HALF) * W, y = (st.p.z + HALF) / (2 * HALF) * W;
+  const e = new E().setFromQuaternion(st.q, 'YXZ');
+  mctx.save(); mctx.translate(x, y); mctx.rotate(-e.y);
+  mctx.fillStyle = '#ff3d00'; mctx.strokeStyle = '#fff'; mctx.lineWidth = 1.5;
+  mctx.beginPath(); mctx.moveTo(0, -8); mctx.lineTo(5, 5); mctx.lineTo(0, 2); mctx.lineTo(-5, 5); mctx.closePath(); mctx.fill(); mctx.stroke();
+  mctx.restore();
+}
+let last = performance.now(), acc = 0, hudT = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  let dt = Math.min((now - last) / 1000, 0.1); last = now;
+  if (!menuOpen) {
+    readInput();
+    acc += dt; const h = 1 / 120; let n = 0;
+    while (acc >= h && n < 20) { step(h); acc -= h; n++; }
+  } else readInput();
+  updateCamera(dt);
+  render();
+  hudT += dt;
+  if (hudT > 0.1) {
+    hudT = 0;
+    $('#spd').textContent = Math.round(st.v.length() * 3.6);
+    $('#alt').textContent = Math.max(0, Math.round(st.p.y - Math.max(groundAt(st.p.x, st.p.z), 0)));
+    $('#pad').textContent = pad ? '🎮' : '';
+    if (mapImg.complete && !vr) drawMap();
+    for (const s of $$('.st')) s.style.display = pad && !touch.used ? 'none' : '';
+  }
+  if (ac) {
+    const t = ac.currentTime, f = 90 + st.thrust * 95 + st.v.length() * 1.5;
+    osc.frequency.setTargetAtTime(f, t, 0.05); osc2.frequency.setTargetAtTime(f * 1.51, t, 0.05);
+    gain.gain.setTargetAtTime(menuOpen || st.crashed > 0 ? 0 : 0.05 + 0.04 * Math.min(st.thrust, 2), t, 0.08);
+  }
+}
+$('#stL').addEventListener('pointerdown', () => touch.used = true); $('#stR').addEventListener('pointerdown', () => touch.used = true);
+
+(async () => {
+  applyQuality();
+  try {
+    await loadWorld();
+  } catch (e) {
+    setP('Błąd: ' + e.message + ' – odśwież stronę', 1); console.error(e); return;
+  }
+  teleport(0);
+  $('#mode').textContent = MODES[S.mode].n;
+  $('#load').style.display = 'none';
+  say('🚁 Lecisz nad Gdańskiem!', 2500);
+  showHelp();
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
