@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0f1c24">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Skrzydło RC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: warsztat modelarza na lotnisku, rzeczowo i z zapałem
+   IDEA: aparatura RC, panel jak nadajnik z przełącznikami
+   PICTURE: żywa scena 3D z samolotem na pasie za panelem
+   COLOUR and TYPE: niebo, trawa, pomarańcz kadłuba; Barlow Condensed + Barlow
+   LAYOUT: scena na cały ekran, panel menu po lewej, na telefonie pod spodem */
+:root{--bg:#0f1c24;--panel:rgba(250,251,249,.96);--ink:#13212b;--mute:#5b6b75;--acc:#ff5a1f;--line:#d9e0e3;--ok:#1d8a4e}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;touch-action:none;user-select:none}
+#stage{position:fixed;inset:0}#stage canvas{display:block;width:100%;height:100%}
+button,select,input{font:inherit;color:inherit}
+#menu{position:fixed;inset:0;display:flex;align-items:stretch;pointer-events:none}
+#menu.hide{display:none}
+.panel{pointer-events:auto;width:min(480px,100%);background:var(--panel);overflow-y:auto;touch-action:pan-y;padding:22px 22px 120px;box-shadow:8px 0 40px rgba(0,0,0,.25)}
+h1{font:700 44px/1.02 'Barlow Condensed',sans-serif;margin:0 0 4px;letter-spacing:.2px}
+h1 span{color:var(--acc)}
+.lead{color:var(--mute);margin:0 0 18px;font-size:15px}
+h2{font:700 20px/1.1 'Barlow Condensed',sans-serif;margin:22px 0 8px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.opt{border:2px solid var(--line);background:#fff;border-radius:12px;padding:10px 12px;text-align:left;cursor:pointer;min-height:44px}
+.opt b{display:block;font-weight:600}.opt small{color:var(--mute);font-size:13px;line-height:1.3;display:block}
+.opt[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.opt:disabled{opacity:.45}
+.seg{display:flex;gap:6px;flex-wrap:wrap}.seg .opt{flex:1;text-align:center;padding:8px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px}
+.row input[type=range]{width:46%}
+.row output{font-variant-numeric:tabular-nums;color:var(--mute);min-width:3.2em;text-align:right;font-size:14px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--acc)}
+.note{font-size:13px;color:var(--mute);line-height:1.4;margin:6px 0}
+.btn{border:0;border-radius:12px;background:var(--ink);color:#fff;padding:11px 16px;font-weight:600;cursor:pointer;min-height:44px}
+.btn.alt{background:#fff;color:var(--ink);border:2px solid var(--line)}
+.go{position:fixed;left:16px;bottom:16px;width:min(448px,calc(100% - 32px));pointer-events:auto;border:0;border-radius:14px;background:var(--acc);color:#fff;font:700 24px/1 'Barlow Condensed',sans-serif;padding:18px;cursor:pointer;box-shadow:0 8px 24px rgba(255,90,31,.4)}
+#pad{display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:12px;background:#eef2f3;font-size:14px}
+#pad i{width:10px;height:10px;border-radius:50%;background:#b9c3c8;flex:none}#pad.on i{background:var(--ok)}
+.bars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px}
+.bar{height:8px;background:#e3e8ea;border-radius:4px;position:relative;overflow:hidden}.bar u{position:absolute;top:0;bottom:0;left:50%;width:3px;background:var(--acc)}
+.bars small{font-size:11px;color:var(--mute);display:block;text-align:center}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:4px 0;border-bottom:1px solid var(--line)}td:last-child{text-align:right;color:var(--mute)}
+details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
+#hud{position:fixed;inset:0;pointer-events:none;font:600 15px/1.2 Barlow,sans-serif;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+#hud.hide{display:none}
+.h{position:absolute;bottom:14px;left:0;right:0;display:flex;justify-content:center;gap:16px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.h.l{left:0;right:50%}.h.r{left:50%;right:0}.h.vr{bottom:22%;font-size:13px;gap:10px}
+.msg{position:absolute;top:38%;left:0;right:0;text-align:center;font:700 34px 'Barlow Condensed',sans-serif}
+.msg.l{right:50%}.msg.r{left:50%}.msg.vr{font-size:22px}
+#mbtn{position:fixed;top:max(10px,env(safe-area-inset-top));left:10px;pointer-events:auto;background:rgba(15,28,36,.6);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:600;min-height:44px}
+#vrline{position:fixed;top:0;bottom:0;left:50%;width:2px;background:#000;display:none}
+.stick{position:fixed;bottom:24px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.35);pointer-events:auto;display:none;touch-action:none}
+.stick i{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px;border-radius:50%;background:rgba(255,255,255,.75)}
+#stL{left:24px}#stR{right:24px}
+#arui{position:fixed;inset:0;pointer-events:none;display:none}
+#arui .msg{font-size:20px;top:auto;bottom:40px}
+#arui button{pointer-events:auto;position:absolute;top:16px;right:16px}
+@media(max-width:700px){#menu{align-items:flex-end}.panel{width:100%;height:72%;border-radius:18px 18px 0 0;padding-top:18px}h1{font-size:36px}.go{left:16px;width:calc(100% - 32px)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<div id="vrline"></div>
+<div id="hud" class="hide"></div>
+<button id="mbtn" style="display:none">Menu</button>
+<div class="stick" id="stL"><i></i></div><div class="stick" id="stR"><i></i></div>
+<div id="arui"><button class="btn" id="arExit">Zakończ AR</button><div class="h" id="arHud" style="top:16px;bottom:auto;color:#fff"></div><div class="msg" id="arMsg">Celuj telefonem w podłogę lub stół, potem dotknij, aby postawić lotnisko</div></div>
+
+<div id="menu">
+<div class="panel">
+  <h1>Skrzydło <span>RC</span></h1>
+  <p class="lead">Symulator samolotu RC na pad Xbox, gogle VR z telefonu, tryb 360 i lot w zeskanowanym miejscu.</p>
+
+  <div id="pad"><i></i><span id="padTxt">Pad niepodłączony. Sparuj pada Xbox przez Bluetooth i naciśnij dowolny przycisk.</span></div>
+  <div class="bars" id="bars"></div>
+
+  <h2>Gdzie grasz</h2>
+  <div class="grid" id="modes">
+    <button class="opt" data-mode="screen"><b>Ekran</b><small>Tablet lub komputer, widok z pada lub dotyk</small></button>
+    <button class="opt" data-mode="vr"><b>Gogle VR</b><small>Telefon w goglach, ekran podzielony, ruch głowy</small></button>
+    <button class="opt" data-mode="360"><b>360</b><small>Telefon w ręce, obracasz się i patrzysz</small></button>
+    <button class="opt" data-mode="ar" id="arBtn"><b>AR w pokoju</b><small>Mały samolot lata po Twoim pokoju (kamera skanuje podłogę i ściany)</small></button>
+  </div>
+
+  <div id="arBox" class="row"><span>Pokój w AR (promień od lądowiska)</span><input type="range" id="room" min="1" max="6" step="0.25"><output id="roomO"></output></div>
+  <h2>Miejsce lotu</h2>
+  <div class="seg" id="scenes">
+    <button class="opt" data-scene="field">Lotnisko</button>
+    <button class="opt" data-scene="scan">Mój skan 360</button>
+  </div>
+  <div id="scanBox" style="margin-top:8px">
+    <div class="seg"><label class="btn alt" style="flex:1;text-align:center">Wczytaj panoramę 360<input type="file" id="pano" accept="image/*" hidden></label></div>
+    <p class="note" id="scanInfo">Stań tam, gdzie latasz, i zrób zdjęcie sferyczne (Photo Sphere w aparacie Google, aplikacja Panorama 360 albo kamera 360). Zapisz je jako zdjęcie 2:1 i wczytaj tutaj. Samolot będzie latał w Twoim miejscu, a cień padnie na ziemię.</p>
+    <div class="row"><span>Obrót panoramy</span><input type="range" id="panoRot" min="0" max="360" step="1"><output id="panoRotO"></output></div>
+    <div class="row"><span>Wysokość aparatu</span><input type="range" id="eyeH" min="1" max="2.2" step="0.05"><output id="eyeHO"></output></div>
+  </div>
+
+  <h2>Kamera</h2>
+  <div class="seg" id="cams">
+    <button class="opt" data-cam="pilot">Pilot z ziemi</button>
+    <button class="opt" data-cam="chase">Za samolotem</button>
+    <button class="opt" data-cam="fpv">FPV</button>
+  </div>
+
+  <h2>Lot</h2>
+  <div class="row"><span>Tryb trenera (sam się poziomuje)</span><input type="checkbox" id="trainer"></div>
+  <div class="row"><span>Wiatr</span><input type="range" id="wind" min="0" max="10" step="0.5"><output id="windO"></output></div>
+  <div class="row"><span>Czułość drążków</span><input type="range" id="rates" min="0.4" max="1.5" step="0.05"><output id="ratesO"></output></div>
+  <div class="row"><span>Tryb aparatury</span><select id="ctrl"><option value="2">Mode 2 (gaz w lewym)</option><option value="1">Mode 1 (gaz w prawym)</option></select></div>
+  <div class="row"><span>Odwróć wysokość</span><input type="checkbox" id="inv"></div>
+  <div class="row"><span>Dźwięk silnika</span><input type="checkbox" id="snd"></div>
+
+  <details><summary>Ustawienia gogli VR</summary>
+    <div class="row"><span>Rozstaw oczu</span><input type="range" id="ipd" min="0.04" max="0.08" step="0.002"><output id="ipdO"></output></div>
+    <div class="row"><span>Pole widzenia</span><input type="range" id="vfov" min="60" max="110" step="1"><output id="vfovO"></output></div>
+    <div class="row"><span>Korekcja soczewek</span><input type="range" id="lens" min="0" max="0.5" step="0.01"><output id="lensO"></output></div>
+    <p class="note">Jeśli obraz się rozjeżdża, zmniejsz rozstaw oczu. Jeśli krawędzie są wygięte, zmień korekcję soczewek.</p>
+  </details>
+
+  <h2>Sterowanie</h2>
+  <table id="keys"></table>
+  <p class="note">Na telefonie w goglach: Y wyśrodkowuje widok tam, gdzie patrzysz. Start wraca do menu.</p>
+</div>
+<button class="go" id="go">Leć</button>
+</div>
+
+<script>/*THREE*/</script>
+<script>
+{
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const V3 = THREE.Vector3, Q = THREE.Quaternion, E = THREE.Euler;
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const DEF = {room:2.5, mode:'screen', scene:'field', cam:'pilot', trainer:true, wind:2, rates:1, ctrl:'2', inv:false, snd:true, ipd:0.064, vfov:90, lens:0.22, panoRot:0, eyeH:1.6};
+let S = {...DEF};
+try { Object.assign(S, JSON.parse(localStorage.getItem('rcSim') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('rcSim', JSON.stringify(S)); } catch (e) {} };
+
+/* ---------- renderer & scene ---------- */
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+$('#stage').appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const SKY = new THREE.Color(0x9fd0ee);
+scene.fog = new THREE.Fog(0xcfe3ee, 400, 2600);
+const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 4000);
+const stereo = new THREE.StereoCamera();
+const world = new THREE.Group(); scene.add(world);
+
+const skyMat = new THREE.ShaderMaterial({side:THREE.BackSide, depthWrite:false, fog:false,
+  uniforms:{top:{value:new THREE.Color(0x3f8fd2)}, bot:{value:new THREE.Color(0xdcecf4)}},
+  vertexShader:'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'uniform vec3 top,bot;varying vec3 p;void main(){float h=clamp(p.y*1.6,0.,1.);gl_FragColor=vec4(mix(bot,top,pow(h,.7)),1.);}'});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(3000, 32, 16), skyMat); scene.add(sky);
+
+scene.add(new THREE.HemisphereLight(0xdff1ff, 0x5a7a3a, 0.75));
+const sun = new THREE.DirectionalLight(0xfff4e0, 0.9);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02;
+Object.assign(sun.shadow.camera, {left:-6, right:6, top:6, bottom:-6, near:1, far:120});
+scene.add(sun, sun.target);
+
+function canvasTex(w, h, draw, rep) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  if (rep) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); }
+  t.anisotropy = 4; return t;
+}
+const grassTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#5f8f3a'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) { g.fillStyle = `hsl(${85 + Math.random() * 25},${35 + Math.random() * 20}%,${26 + Math.random() * 16}%)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2 + Math.random() * 3); }
+}, [500, 500]);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(5000, 5000), new THREE.MeshLambertMaterial({map:grassTex}));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; world.add(ground);
+const shadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.ShadowMaterial({opacity:0.35}));
+shadowCatcher.rotation.x = -Math.PI / 2; shadowCatcher.receiveShadow = true; shadowCatcher.visible = false; world.add(shadowCatcher);
+
+const RWY = {x:0, z:-20, len:120, w:9};
+const runway = new THREE.Mesh(new THREE.PlaneGeometry(RWY.len, RWY.w), new THREE.MeshLambertMaterial({map:canvasTex(2048, 160, (g, w, h) => {
+  g.fillStyle = '#4b5156'; g.fillRect(0, 0, w, h); g.fillStyle = '#f3f3ee';
+  for (let x = 120; x < w - 120; x += 64) g.fillRect(x, h / 2 - 2, 32, 4);
+  g.fillRect(0, 6, w, 4); g.fillRect(0, h - 10, w, 4);
+  for (let i = 0; i < 8; i++) { g.fillRect(20, 20 + i * 16, 60, 8); g.fillRect(w - 80, 20 + i * 16, 60, 8); }
+})}));
+runway.rotation.x = -Math.PI / 2; runway.position.set(RWY.x, 0.02, RWY.z); runway.receiveShadow = true; world.add(runway);
+
+// trees, distant hills, windsock
+const scenery = new THREE.Group(); world.add(scenery);
+{
+  const N = 420, trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 2, 5), new THREE.MeshLambertMaterial({color:0x5b4129}), N);
+  const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 7, 7), new THREE.MeshLambertMaterial({color:0x2f5d2c}), N);
+  const m = new THREE.Matrix4(), s = new V3(), q = new Q(), p = new V3();
+  let i = 0, seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  while (i < N) {
+    const a = rnd() * Math.PI * 2, r = 110 + rnd() * 700; p.set(Math.cos(a) * r, 0, Math.sin(a) * r);
+    if (Math.abs(p.z - RWY.z) < 40 && Math.abs(p.x) < 160) continue;
+    const k = 0.7 + rnd() * 0.9; s.set(k, k, k);
+    m.compose(p.clone().setY(k), q, s); trunk.setMatrixAt(i, m);
+    m.compose(p.clone().setY(2 * k + 3.5 * k), q, s); crown.setMatrixAt(i, m); i++;
+  }
+  trunk.castShadow = crown.castShadow = true; scenery.add(trunk, crown);
+  const hm = new THREE.MeshLambertMaterial({color:0x6f8f8a});
+  for (let j = 0; j < 26; j++) {
+    const a = j / 26 * Math.PI * 2 + rnd() * 0.2, r = 1800 + rnd() * 300, hh = 120 + rnd() * 260;
+    const hill = new THREE.Mesh(new THREE.ConeGeometry(260 + rnd() * 200, hh, 6), hm);
+    hill.position.set(Math.cos(a) * r, hh / 2 - 5, Math.sin(a) * r); scenery.add(hill);
+  }
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 4), new THREE.MeshLambertMaterial({color:0xdddddd}));
+  pole.position.set(8, 2, -4); scenery.add(pole);
+}
+const sock = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.4, 10, 1, true), new THREE.MeshLambertMaterial({color:0xff5a1f, side:THREE.DoubleSide}));
+sock.geometry.rotateZ(Math.PI / 2); sock.geometry.translate(0.7, 0, 0); sock.position.set(8, 3.8, -4); world.add(sock);
+
+/* ---------- airplane model ---------- */
+const plane = new THREE.Group(); world.add(plane);
+const surf = {};
+{
+  const W = new THREE.MeshLambertMaterial({color:0xf4f4f1}), O = new THREE.MeshLambertMaterial({color:0xff5a1f}),
+    D = new THREE.MeshLambertMaterial({color:0x1c2a36}), B = new THREE.MeshLambertMaterial({color:0x222222});
+  const add = (geo, mat, x, y, z, parent = plane) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+  const fus = add(new THREE.CylinderGeometry(0.065, 0.03, 0.95, 12), W, 0, 0, 0.02); fus.rotation.x = Math.PI / 2;
+  add(new THREE.SphereGeometry(0.066, 12, 8), O, 0, 0, -0.45).scale.set(1, 1, 1.3);
+  add(new THREE.SphereGeometry(0.06, 12, 8), D, 0, 0.055, -0.2).scale.set(0.8, 0.7, 2);
+  add(new THREE.BoxGeometry(1.4, 0.025, 0.2), O, 0, 0.05, -0.12);
+  add(new THREE.BoxGeometry(0.2, 0.027, 0.2), W, 0.62, 0.05, -0.12); add(new THREE.BoxGeometry(0.2, 0.027, 0.2), W, -0.62, 0.05, -0.12);
+  add(new THREE.BoxGeometry(0.5, 0.015, 0.1), W, 0, 0.01, 0.42);
+  add(new THREE.BoxGeometry(0.014, 0.15, 0.12), O, 0, 0.085, 0.43);
+  const pivot = (x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); plane.add(g); return g; };
+  surf.ailL = pivot(-0.42, 0.05, -0.02); add(new THREE.BoxGeometry(0.34, 0.012, 0.06), W, 0, 0, 0.03, surf.ailL);
+  surf.ailR = pivot(0.42, 0.05, -0.02); add(new THREE.BoxGeometry(0.34, 0.012, 0.06), W, 0, 0, 0.03, surf.ailR);
+  surf.ele = pivot(0, 0.01, 0.47); add(new THREE.BoxGeometry(0.5, 0.01, 0.06), O, 0, 0, 0.03, surf.ele);
+  surf.rud = pivot(0, 0.09, 0.49); add(new THREE.BoxGeometry(0.012, 0.14, 0.06), W, 0, 0, 0.03, surf.rud);
+  surf.prop = pivot(0, 0, -0.54); add(new THREE.BoxGeometry(0.26, 0.022, 0.01), D, 0, 0, 0, surf.prop);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.13, 20), new THREE.MeshBasicMaterial({color:0x222222, transparent:true, opacity:0.12, side:THREE.DoubleSide}));
+  surf.prop.add(disc); surf.disc = disc;
+  const wheel = new THREE.CylinderGeometry(0.035, 0.035, 0.02, 12); wheel.rotateZ(Math.PI / 2);
+  add(wheel, B, 0.13, -0.1, -0.12); add(wheel, B, -0.13, -0.1, -0.12); add(wheel, B, 0, -0.1, -0.38);
+  add(new THREE.BoxGeometry(0.27, 0.01, 0.015), D, 0, -0.06, -0.12); add(new THREE.BoxGeometry(0.01, 0.07, 0.01), D, 0, -0.06, -0.38);
+}
+// marker so a far plane stays visible
+const marker = new THREE.Sprite(new THREE.SpriteMaterial({map:canvasTex(64, 64, (g) => { g.strokeStyle = '#ff5a1f'; g.lineWidth = 5; g.beginPath(); g.arc(32, 32, 26, 0, 7); g.stroke(); }), depthTest:false, transparent:true, fog:false}));
+marker.renderOrder = 9; world.add(marker);
+
+/* ---------- panorama (scan) ---------- */
+const panoMesh = new THREE.Mesh(new THREE.SphereGeometry(1500, 64, 32).scale(-1, 1, 1), new THREE.MeshBasicMaterial({fog:false, depthWrite:false}));
+panoMesh.visible = false; panoMesh.renderOrder = -1; scene.add(panoMesh);
+let panoTex = null;
+function setPanoFromBlob(blob, store) {
+  const url = URL.createObjectURL(blob), img = new Image();
+  img.onload = () => {
+    const max = Math.min(renderer.capabilities.maxTextureSize, 4096), w = Math.min(img.width, max), h = Math.round(w / 2);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(img, 0, 0, w, h);
+    if (panoTex) panoTex.dispose();
+    panoTex = new THREE.CanvasTexture(c); panoMesh.material.map = panoTex; panoMesh.material.needsUpdate = true;
+    URL.revokeObjectURL(url);
+    $('#scanInfo').textContent = `Panorama wczytana (${img.width}×${img.height}). ${Math.abs(img.width / img.height - 2) > 0.15 ? 'Uwaga: to nie jest zdjęcie 2:1, więc obraz może być rozciągnięty.' : 'Ustaw obrót tak, żeby pas startowy był na wprost.'}`;
+    if (store) dbPut(blob);
+    S.scene = 'scan'; applyScene(); syncUI();
+  };
+  img.src = url;
+}
+function db(cb) { try { const r = indexedDB.open('rcSim', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => cb(r.result); } catch (e) {} }
+const dbPut = b => db(d => { try { d.transaction('k', 'readwrite').objectStore('k').put(b, 'pano'); } catch (e) {} });
+db(d => { try { const g = d.transaction('k').objectStore('k').get('pano'); g.onsuccess = () => g.result && setPanoFromBlob(g.result, false); } catch (e) {} });
+
+function applyScene() {
+  const scan = S.scene === 'scan' && panoTex;
+  panoMesh.visible = !!scan; sky.visible = !scan;
+  ground.visible = runway.visible = scenery.visible = sock.visible = !scan;
+  shadowCatcher.visible = !!scan;
+  scene.fog = scan ? null : new THREE.Fog(0xcfe3ee, 400, 2600);
+  panoMesh.rotation.y = S.panoRot * Math.PI / 180;
+}
+
+/* ---------- flight model ---------- */
+const P_OUT = {m:1.1, S:0.3, rho:1.225, Tmax:14, vProp:34, CD0:0.035, K:0.06, CLa:4.6, CL0:0.22, aStall:0.26, gear:0.135, vRef:12, crashV:3.6, rate:1, indoor:false};
+const P_IN = {m:0.028, S:0.09, rho:1.225, Tmax:0.36, vProp:4.5, CD0:0.08, K:0.07, CLa:4.6, CL0:0.3, aStall:0.3, gear:0.05, vRef:2.5, crashV:1.6, rate:1.3, indoor:true};
+const P = {...P_OUT};
+const setPhys = indoor => { Object.assign(P, indoor ? P_IN : P_OUT); plane.scale.setScalar(indoor ? 0.36 : 1); };
+const st = {pos:new V3(), vel:new V3(), q:new Q(), w:new V3(), thr:0, crashed:0, ground:true, maxH:0};
+const inp = {thr:0, pitch:0, roll:0, yaw:0, thrLevel:0};
+const PILOT = new V3(0, 1.7, 0);
+function resetPlane() {
+  st.pos.set(RWY.x - RWY.len / 2 + 12, P.gear, RWY.z); st.vel.set(0, 0, 0); st.w.set(0, 0, 0);
+  st.q.setFromEuler(new E(0, -Math.PI / 2, 0, 'YXZ')); st.h = -Math.PI / 2; st.phi = 0; st.th = 0; st.v = 0; st.thr = 0; st.crashed = 0; inp.thrLevel = 0; st.ground = true;
+  if (S.scene === 'scan' && panoTex) st.pos.set(-10, P.gear, -22);
+  if (mode === 'ar') st.pos.set(-0.5, P.gear, 0);
+  say('');
+}
+const tmp = {a:new V3(), b:new V3(), c:new V3(), d:new V3(), f:new V3(), qi:new Q(), dq:new Q(), e:new E()};
+let windT = 0;
+function clStall(a) {
+  const lin = P.CL0 + P.CLa * a, s = Math.sign(a) || 1, aa = Math.abs(a);
+  if (aa < P.aStall) return lin;
+  return (P.CL0 + P.CLa * P.aStall * s) * Math.max(0.35, 1 - (aa - P.aStall) * 2.5);
+}
+// indoor micro-plane: simple, forgiving model sized for a room
+function stepIndoor(dt) {
+  const g = 9.81, thr = (st.thr += (inp.thr - st.thr) * Math.min(1, dt * 5));
+  const vt = 0.5 + thr * 2.3;
+  st.v += ((vt - st.v) * 1.4 - g * Math.sin(st.th) * 0.45) * dt; st.v = Math.max(0, st.v);
+  if (S.trainer) st.phi += ((-inp.roll * 0.85) - st.phi) * Math.min(1, 5 * dt);
+  else st.phi += -inp.roll * 4 * S.rates * dt;
+  const stall = st.v < 1.1;
+  if (st.ground) {
+    st.h += -inp.yaw * 1.8 * dt; st.phi = 0;
+    const want = inp.pitch * 0.6 + (st.v - 1.6) * 0.3;
+    st.th = st.v > 1.3 && want > 0.05 ? Math.min(want, 0.3) : 0;
+  } else {
+    const want = S.trainer ? clamp(inp.pitch * 0.6 + (st.v - 1.6) * 0.25, -0.7, 0.7) : null;
+    if (want !== null) st.th += (want - st.th) * Math.min(1, 3 * dt); else st.th += inp.pitch * 2.5 * S.rates * dt;
+    if (stall) st.th -= (1.1 - st.v) * 2.5 * dt;
+    st.h += (g * Math.tan(clamp(st.phi, -1.2, 1.2)) / Math.max(st.v, 0.8)) * 0.5 * dt - inp.yaw * 0.8 * dt;
+  }
+  st.q.setFromEuler(new E(st.th, st.h, st.phi, 'YXZ'));
+  const fwd = new V3(0, 0, -1).applyQuaternion(new Q().setFromEuler(new E(st.th, st.h, 0, 'YXZ')));
+  st.vel.copy(fwd).multiplyScalar(st.v);
+  if (stall && !st.ground) st.vel.y -= (1.1 - st.v) * 1.5;
+  const ny = st.pos.y + st.vel.y * dt;
+  if (ny <= P.gear) {
+    if (!st.ground && (st.vel.y < -P.crashV || Math.abs(st.phi) > 0.6 || st.th < -0.45)) return crash(st.vel.y);
+    st.ground = true; st.pos.y = P.gear; st.vel.y = 0; if (st.th < 0) st.th = 0;
+    if (thr < 0.05) st.v = Math.max(0, st.v - 1.5 * dt);
+  } else st.ground = false;
+  st.pos.addScaledVector(st.vel, dt);
+  st.V = st.v; st.alpha = 0;
+}
+function step(dt) {
+  if (st.crashed) return;
+  if (P.indoor) return stepIndoor(dt);
+  windT += dt;
+  const wnd = mode === 'ar' ? 0 : S.wind;
+  const W = tmp.f.set(-wnd * (1 + 0.25 * Math.sin(windT * 0.7) + 0.15 * Math.sin(windT * 2.3)), 0.3 * wnd * Math.sin(windT * 1.1) * (st.pos.y > 3 ? 1 : 0), 0.4 * wnd * Math.sin(windT * 0.4));
+  const air = tmp.a.copy(st.vel).sub(W);
+  tmp.qi.copy(st.q).invert();
+  const vb = tmp.b.copy(air).applyQuaternion(tmp.qi);
+  const V = vb.length(), u = -vb.z;
+  const alpha = V > 0.5 ? Math.atan2(-vb.y, Math.max(0.1, u)) : 0, beta = V > 0.5 ? Math.atan2(vb.x, Math.max(0.1, u)) : 0;
+  const qd = 0.5 * P.rho * V * V;
+  const F = new V3(0, -9.81 * P.m, 0);
+  const fwd = new V3(0, 0, -1).applyQuaternion(st.q), right = new V3(1, 0, 0).applyQuaternion(st.q), up = new V3(0, 1, 0).applyQuaternion(st.q);
+  st.thr += (inp.thr - st.thr) * Math.min(1, dt * 6);
+  F.addScaledVector(fwd, st.thr * P.Tmax * Math.max(0, 1 - Math.max(0, u) / P.vProp));
+  if (V > 0.3) {
+    const vd = air.clone().divideScalar(V), CL = clStall(alpha);
+    const liftDir = new V3().crossVectors(right, vd).normalize();
+    F.addScaledVector(liftDir, qd * P.S * CL);
+    F.addScaledVector(vd, -qd * P.S * (P.CD0 + P.K * CL * CL + 0.6 * beta * beta));
+    F.addScaledVector(right, -qd * P.S * 0.5 * beta);
+  }
+  // angular dynamics: rate commands + weathervane stability
+  const vr = V / P.vRef, eff = clamp((vr - 0.083) / 0.917, 0, 1.25), qn = Math.min(1.47 * vr * vr, 2.2), rt = S.rates * P.rate;
+  const e = tmp.e.setFromQuaternion(st.q, 'YXZ');
+  let tp = inp.pitch * 2.6 * rt, tr = -inp.roll * 4.2 * rt, ty = -inp.yaw * 1.3 * rt;
+  if (S.trainer && !st.ground) {
+    // angle mode: sticks set bank and pitch angles, centred sticks level the plane
+    tr = clamp((-inp.roll * 0.85 - e.z) * 4, -4, 4);
+    const Vc = Math.max(V, P.vRef * 0.6), turn = 9.81 * Math.tan(clamp(e.z, -1.1, 1.1)) / Vc;
+    tp = clamp((inp.pitch * 0.55 + 0.03 - e.x) * 3 + turn * Math.sin(e.z), -6, 6);
+    ty += turn * Math.cos(e.z);
+  }
+  const k = 9 * Math.max(eff, 0.05);
+  st.w.x += ((tp * eff - st.w.x) * k - 34 * alpha * qn) * dt;
+  st.w.y += ((ty * eff - st.w.y) * k - 30 * beta * qn) * dt;
+  st.w.z += ((tr * eff - st.w.z) * k + 7 * beta * qn - 0.6 * ty * eff * 0) * dt;
+  st.vel.addScaledVector(F, dt / P.m);
+  // ground
+  st.ground = false;
+  if (st.pos.y + st.vel.y * dt <= P.gear) {
+    const vs = st.vel.y, hs = Math.hypot(st.vel.x, st.vel.z);
+    if (vs < -P.crashV || Math.abs(e.z) > 0.55 || e.x < -0.3 || (hs > 3 && Math.abs(e.z) > 0.35)) return crash(vs);
+    st.ground = true; st.pos.y = P.gear; st.vel.y = Math.max(0, st.vel.y);
+    const side = right.clone().setY(0).normalize(), lat = st.vel.dot(side);
+    st.vel.addScaledVector(side, -lat * Math.min(1, 12 * dt));
+    const sp = Math.hypot(st.vel.x, st.vel.z);
+    if (sp > 0) { const dec = Math.min(sp, (0.6 + (inp.thr < 0.05 && sp < 8 ? 1.2 : 0)) * dt); st.vel.x -= st.vel.x / sp * dec; st.vel.z -= st.vel.z / sp * dec; }
+    st.w.z = 0; st.w.y = -inp.yaw * 1.6 * Math.min(1, sp / (P.vRef / 6) + 0.25);
+    if (e.x <= 0.001 && st.w.x < 0) st.w.x = 0;
+  }
+  st.pos.addScaledVector(st.vel, dt);
+  tmp.dq.setFromEuler(new E(st.w.x * dt, st.w.y * dt, st.w.z * dt, 'XYZ'));
+  st.q.multiply(tmp.dq).normalize();
+  if (st.ground) { e.setFromQuaternion(st.q, 'YXZ'); e.z = 0; e.x = clamp(e.x, 0, 0.3); st.q.setFromEuler(e); }
+  st.alpha = alpha; st.V = V;
+}
+function crash(vs, why) {
+  st.crashed = performance.now(); st.vel.set(0, 0, 0); st.pos.y = Math.max(st.pos.y, 0.02);
+  say((why || 'Kraksa!') + ' A albo R, żeby zacząć od nowa'); buzz(400);
+}
+
+/* ---------- input ---------- */
+const keys = {};
+addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Escape') toggleMenu(); if (e.code === 'KeyR') resetPlane(); if (e.code === 'KeyC') nextCam(); if (e.code === 'KeyT') toggleTrainer(); if (e.code === 'KeyY') recenter(); });
+addEventListener('keyup', e => { keys[e.code] = false; });
+const dz = (x, d = 0.08) => Math.abs(x) < d ? 0 : Math.sign(x) * (Math.abs(x) - d) / (1 - d);
+const expo = x => x * (0.55 + 0.45 * x * x);
+let pad = null, prevBtn = [], sticksOn = false;
+const touch = {L:{x:0, y:0, on:false}, R:{x:0, y:0, on:false}, thr:0};
+function pollPad() {
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  pad = pads.find(p => p.mapping === 'standard') || pads[0] || null;
+  return pad;
+}
+function readInput(dt) {
+  let p = 0, r = 0, y = 0, thrRate = 0, thrDirect = 0;
+  const g = pollPad();
+  if (g) {
+    const a = i => dz(g.axes[i] || 0), b = i => g.buttons[i] ? g.buttons[i].value || (g.buttons[i].pressed ? 1 : 0) : 0;
+    const LX = a(0), LY = a(1), RX = a(2), RY = a(3);
+    if (S.ctrl === '1') { y = LX; p = LY; r = RX; thrRate = -RY; } else { y = LX; thrRate = -LY; r = RX; p = RY; }
+    thrDirect = b(7); thrRate -= b(6);
+    if (b(5) > 0.5) y = 0.6; if (b(4) > 0.5) y = -0.6;
+    const pressed = g.buttons.map(x => x.pressed), edge = i => pressed[i] && !prevBtn[i];
+    if (edge(0)) { if (!menuOpen) resetPlane(); else if (sel >= 0 && document.activeElement && document.activeElement !== document.body) document.activeElement.click(); else start(); } if (edge(1)) nextCam(); if (edge(2)) toggleTrainer(); if (edge(3)) recenter(); if (edge(9) || edge(8)) toggleMenu();
+    if (menuOpen) { if (edge(12)) moveSel(-1); if (edge(13)) moveSel(1); if (edge(14)) moveSel(-1); if (edge(15)) moveSel(1); }
+    prevBtn = pressed;
+  }
+  if (keys.ArrowUp) p -= 1; if (keys.ArrowDown) p += 1; if (keys.ArrowLeft) r -= 1; if (keys.ArrowRight) r += 1;
+  if (keys.KeyA) y -= 1; if (keys.KeyD) y += 1; if (keys.KeyW || keys.ShiftLeft) thrRate += 1; if (keys.KeyS || keys.ControlLeft) thrRate -= 1;
+  if (sticksOn && touch.used) { y += touch.L.x; r += touch.R.x; p += touch.R.y; inp.thrLevel = touch.thr; }
+  inp.thrLevel = clamp(inp.thrLevel + thrRate * dt * 0.7, 0, 1);
+  inp.thr = Math.max(inp.thrLevel, thrDirect);
+  if (S.inv) p = -p;
+  inp.pitch = expo(clamp(p, -1, 1)); inp.roll = expo(clamp(r, -1, 1)); inp.yaw = clamp(y, -1, 1);
+}
+function stickSetup(el, key) {
+  const knob = el.querySelector('i'); let id = null;
+  const upd = (e) => {
+    const rc = el.getBoundingClientRect(), x = clamp((e.clientX - rc.left) / rc.width * 2 - 1, -1, 1), yy = clamp((e.clientY - rc.top) / rc.height * 2 - 1, -1, 1);
+    touch[key].x = x; touch[key].y = yy; touch.used = true;
+    if (key === 'L') touch.thr = clamp((1 - yy) / 2, 0, 1);
+    knob.style.transform = `translate(${x * 45}px,${yy * 45}px)`;
+  };
+  el.addEventListener('pointerdown', e => { id = e.pointerId; el.setPointerCapture(id); touch[key].on = true; upd(e); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === id) upd(e); });
+  const end = () => { id = null; touch[key].on = false; touch[key].x = 0; if (key === 'R') touch[key].y = 0;
+    knob.style.transform = key === 'L' ? `translate(0,${(1 - touch.thr * 2) * 45}px)` : ''; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+}
+stickSetup($('#stL'), 'L'); stickSetup($('#stR'), 'R');
+$('#stL i').style.transform = 'translate(0,45px)';
+function buzz(ms) { try { pad && pad.vibrationActuator && pad.vibrationActuator.playEffect('dual-rumble', {duration:ms, strongMagnitude:0.8, weakMagnitude:0.5}); } catch (e) {} try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+
+/* ---------- head tracking (device orientation) ---------- */
+const head = {q:new Q(), raw:new Q(), off:new Q(), got:false, yaw:0, pitch:0};
+const zee = new V3(0, 0, 1), qX = new Q(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+function onOrient(ev) {
+  if (ev.alpha == null) return;
+  const d = THREE.MathUtils.DEG2RAD, so = (screen.orientation && screen.orientation.angle) || window.orientation || 0;
+  head.raw.setFromEuler(new E(ev.beta * d, ev.alpha * d, -ev.gamma * d, 'YXZ')).multiply(qX).multiply(new Q().setFromAxisAngle(zee, -so * d));
+  if (!head.got) { head.got = true; recenter(); }
+}
+async function startOrientation() {
+  try { if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+  addEventListener('deviceorientation', onOrient);
+}
+function recenter() {
+  if (!head.got) { head.yaw = 0; head.pitch = 0; return; }
+  const f = new V3(0, 0, -1).applyQuaternion(head.raw);
+  head.off.setFromAxisAngle(new V3(0, 1, 0), -Math.atan2(-f.x, -f.z));
+  say('Widok wyśrodkowany', 900);
+}
+function headQ(out) {
+  if (head.got) return out.copy(head.off).multiply(head.raw);
+  return out.setFromEuler(new E(head.pitch, head.yaw, 0, 'YXZ'));
+}
+// drag-to-look fallback
+let drag = null;
+renderer.domElement.addEventListener('pointerdown', e => {
+  drag = {x:e.clientX, y:e.clientY};
+  if (!head.got && performance.now() - manualLook > 2500) { const ce = new E().setFromQuaternion(camera.quaternion, 'YXZ'); head.yaw = ce.y; head.pitch = ce.x; }
+});
+addEventListener('pointerup', () => drag = null);
+addEventListener('pointermove', e => { if (!drag || menuOpen) return; head.yaw += (e.clientX - drag.x) * 0.005; head.pitch = clamp(head.pitch + (e.clientY - drag.y) * 0.005, -1.4, 1.4); drag = {x:e.clientX, y:e.clientY}; manualLook = performance.now(); });
+let manualLook = 0;
+
+/* ---------- lens-corrected stereo ---------- */
+let rtL, rtR;
+const postScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const postMat = new THREE.ShaderMaterial({uniforms:{tL:{value:null}, tR:{value:null}, k:{value:0.22}, asp:{value:1}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`uniform sampler2D tL,tR;uniform float k,asp;varying vec2 vUv;
+  void main(){bool l=vUv.x<.5;vec2 uv=vec2(l?vUv.x*2.:vUv.x*2.-1.,vUv.y);vec2 c=uv*2.-1.;c.x*=asp;
+  float r2=dot(c,c)/(1.+asp*asp);vec2 d=c*(1.+k*r2*2.)/(1.+k);d.x/=asp;vec2 t=d*.5+.5;
+  if(t.x<0.||t.y<0.||t.x>1.||t.y>1.){gl_FragColor=vec4(0.,0.,0.,1.);return;}
+  gl_FragColor=l?texture2D(tL,t):texture2D(tR,t);}`});
+postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), postMat));
+function ensureRT(w, h) {
+  if (rtL && rtL.width === w && rtL.height === h) return;
+  rtL && rtL.dispose(); rtR && rtR.dispose();
+  rtL = new THREE.WebGLRenderTarget(w, h); rtR = new THREE.WebGLRenderTarget(w, h);
+}
+
+/* ---------- audio ---------- */
+let ac = null, osc, osc2, gain, filt;
+function audioOn() {
+  if (ac || !S.snd) return;
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    osc = ac.createOscillator(); osc.type = 'sawtooth'; osc2 = ac.createOscillator(); osc2.type = 'square';
+    filt = ac.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 900; gain = ac.createGain(); gain.gain.value = 0;
+    osc.connect(filt); osc2.connect(filt); filt.connect(gain); gain.connect(ac.destination); osc.start(); osc2.start();
+  } catch (e) { ac = null; }
+}
+
+/* ---------- modes, cameras, UI ---------- */
+let mode = 'menu', menuOpen = true, msgTimer = 0;
+const camOrder = ['pilot', 'chase', 'fpv'], camName = {pilot:'Pilot', chase:'Za samolotem', fpv:'FPV'};
+function nextCam() { S.cam = camOrder[(camOrder.indexOf(S.cam) + 1) % 3]; say(camName[S.cam], 900); syncUI(); save(); }
+function toggleTrainer() { S.trainer = !S.trainer; say(S.trainer ? 'Trener włączony' : 'Trener wyłączony', 1100); syncUI(); save(); }
+let msg = '';
+function say(t, ms) { msg = String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'); msgTimer = ms ? performance.now() + ms : 0; }
+
+async function start() {
+  audioOn(); if (ac && ac.state === 'suspended') ac.resume();
+  if (S.mode === 'ar') return startAR();
+  mode = S.mode; menuOpen = false; $('#menu').classList.add('hide'); $('#hud').classList.remove('hide');
+  if (mode !== 'screen') {
+    try { await document.documentElement.requestFullscreen({navigationUI:'hide'}); } catch (e) {}
+    try { await screen.orientation.lock('landscape'); } catch (e) {}
+    startOrientation();
+  }
+  try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+  $('#mbtn').style.display = mode === 'screen' ? '' : 'none';
+  sticksOn = mode === 'screen' && !pad && matchMedia('(pointer:coarse)').matches;
+  $('#stL').style.display = $('#stR').style.display = sticksOn ? 'block' : 'none';
+  $('#vrline').style.display = mode === 'vr' ? 'block' : 'none';
+  if (st.crashed) resetPlane();
+  if (mode === 'vr') say(pad ? 'Włóż telefon do gogli. Y wyśrodkowuje widok' : 'Podłącz pad Xbox, potem włóż telefon do gogli', 4000);
+  if (mode === '360' && !head.got) say('Obracaj telefonem, żeby się rozglądać', 3000);
+  resize();
+}
+let wake = null;
+function toggleMenu() {
+  if (mode === 'ar') return endAR();
+  if (menuOpen) { start(); return; }
+  menuOpen = true; $('#menu').classList.remove('hide'); $('#hud').classList.add('hide'); $('#mbtn').style.display = 'none';
+  sticksOn = false; $('#stL').style.display = $('#stR').style.display = 'none'; $('#vrline').style.display = 'none';
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  mode = 'menu'; resize();
+}
+$('#go').onclick = start; $('#mbtn').onclick = toggleMenu;
+
+/* menu navigation with the pad's d-pad */
+let sel = -1;
+function moveSel(d) {
+  const els = $$('.panel button, .panel input, .panel select, #go').filter(x => x.offsetParent);
+  sel = (sel + d + els.length) % els.length; els[sel].focus(); els[sel].scrollIntoView({block:'nearest'});
+}
+
+function syncUI() {
+  $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === S.mode));
+  $$('[data-scene]').forEach(b => b.setAttribute('aria-pressed', b.dataset.scene === S.scene));
+  $$('[data-cam]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cam === S.cam));
+  $('#arBox').style.display = S.mode === 'ar' ? '' : 'none';
+  $('#scanBox').style.display = S.scene === 'scan' ? '' : 'none';
+  for (const [id, fmt] of Object.entries({wind:v => v + ' m/s', rates:v => Math.round(v * 100) + '%', ipd:v => Math.round(v * 1000) + ' mm', vfov:v => v + '°', lens:v => Math.round(v * 100), panoRot:v => v + '°', eyeH:v => v + ' m', room:v => v + ' m'})) {
+    $('#' + id).value = S[id]; $('#' + id + 'O').textContent = fmt(S[id]);
+  }
+  $('#trainer').checked = S.trainer; $('#inv').checked = S.inv; $('#snd').checked = S.snd; $('#ctrl').value = S.ctrl;
+  $('#go').textContent = S.mode === 'vr' ? 'Leć w goglach' : S.mode === '360' ? 'Leć w 360' : S.mode === 'ar' ? 'Uruchom AR' : 'Leć';
+  const keyRows = S.ctrl === '1'
+    ? [['Gaz', 'prawa gałka góra/dół lub RT'], ['Wysokość (lot w górę/dół)', 'lewa gałka góra/dół'], ['Lotki (przechył)', 'prawa gałka lewo/prawo'], ['Ster kierunku', 'lewa gałka lewo/prawo, LB/RB']]
+    : [['Gaz', 'lewa gałka góra/dół lub RT, LT ujmuje'], ['Ster kierunku', 'lewa gałka lewo/prawo, LB/RB'], ['Wysokość', 'prawa gałka góra/dół'], ['Lotki (przechył)', 'prawa gałka lewo/prawo']];
+  $('#keys').innerHTML = keyRows.concat([['Od nowa', 'A albo R'], ['Kamera', 'B albo C'], ['Trener', 'X albo T'], ['Wyśrodkuj widok', 'Y'], ['Menu', 'Start albo Esc'], ['Klawiatura', 'W/S gaz, strzałki, A/D']]).map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+}
+$$('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; syncUI(); save(); });
+$$('[data-scene]').forEach(b => b.onclick = () => { S.scene = b.dataset.scene; applyScene(); syncUI(); save(); if (S.scene === 'scan' && !panoTex) $('#pano').click(); });
+$$('[data-cam]').forEach(b => b.onclick = () => { S.cam = b.dataset.cam; syncUI(); save(); });
+['wind', 'rates', 'ipd', 'vfov', 'lens', 'panoRot', 'eyeH', 'room'].forEach(id => $('#' + id).oninput = e => { S[id] = +e.target.value; applyScene(); syncUI(); save(); });
+['trainer', 'inv', 'snd'].forEach(id => $('#' + id).onchange = e => { S[id] = e.target.checked; save(); });
+$('#ctrl').onchange = e => { S.ctrl = e.target.value; syncUI(); save(); };
+$('#pano').onchange = e => { const f = e.target.files[0]; if (f) setPanoFromBlob(f, true); };
+$('#bars').innerHTML = ['LX', 'LY', 'RX', 'RY'].map(n => `<div><div class="bar"><u></u></div><small>${n}</small></div>`).join('');
+addEventListener('gamepadconnected', e => { say('Pad: ' + e.gamepad.id.slice(0, 40), 2000); });
+
+/* ---------- AR (WebXR + hit test) ---------- */
+let arSession = null, hitSrc = null, placed = false;
+const reticle = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.13, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color:0xff5a1f}));
+reticle.matrixAutoUpdate = false; reticle.visible = false; scene.add(reticle);
+const arPad = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color:0x333a40, transparent:true, opacity:0.55}));
+arPad.position.set(-0.1, 0.002, 0); arPad.visible = false; world.add(arPad);
+// room fence used when the phone cannot detect walls
+const ring = new THREE.Mesh(new THREE.RingGeometry(1, 1.03, 64).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({color:0xff5a1f, transparent:true, opacity:0.6}));
+ring.position.y = 0.003; ring.visible = false; world.add(ring);
+let walls = [];
+function scanWalls(frame) {
+  if (!frame.detectedPlanes) return;
+  const ref = renderer.xr.getReferenceSpace(); walls = [];
+  frame.detectedPlanes.forEach(pl => {
+    const pose = frame.getPose(pl.planeSpace, ref); if (!pose) return;
+    const m = new THREE.Matrix4().fromArray(pose.transform.matrix);
+    let a = Infinity, b = -Infinity, c = Infinity, d = -Infinity;
+    for (const p of pl.polygon) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); }
+    const floorY = world.position.y, py = m.elements[13];
+    if (pl.orientation === 'vertical' || (pl.orientation === 'horizontal' && py > floorY + 1.7)) walls.push({inv:m.clone().invert(), a, b, c, d, v:pl.orientation === 'vertical'});
+  });
+}
+function roomHits() {
+  if (st.crashed || st.ground) return;
+  const pr = world.localToWorld(st.pos.clone()), lp = new V3();
+  for (const w of walls) {
+    lp.copy(pr).applyMatrix4(w.inv);
+    if (Math.abs(lp.y) < 0.09 && lp.x > w.a - 0.05 && lp.x < w.b + 0.05 && lp.z > w.c - 0.05 && lp.z < w.d + 0.05) return crash(0, w.v ? 'Ściana!' : 'Sufit!');
+  }
+  if (Math.hypot(st.pos.x, st.pos.z) > S.room) crash(0, 'Granica pokoju!');
+  if (st.pos.y > 2.6 && !walls.some(w => !w.v)) crash(0, 'Sufit!');
+}
+if (navigator.xr && navigator.xr.isSessionSupported) navigator.xr.isSessionSupported('immersive-ar').then(ok => { if (!ok) arUnsupported(); }).catch(arUnsupported); else arUnsupported();
+function arUnsupported() { const b = $('#arBtn'); b.disabled = true; b.querySelector('small').textContent = window.self !== window.top ? 'Tu zablokowane. Otwórz grę z linku https w Chrome na Androidzie' : 'Niedostępne: potrzebny Android z ARCore (Usługi Google Play dla AR) i Chrome'; if (S.mode === 'ar') { S.mode = 'screen'; syncUI(); } }
+async function startAR() {
+  try {
+    arSession = await navigator.xr.requestSession('immersive-ar', {requiredFeatures:['hit-test'], optionalFeatures:['dom-overlay', 'plane-detection'], domOverlay:{root:$('#arui')}});
+  } catch (e) { say('Nie udało się włączyć AR: ' + e.message, 3000); return; }
+  mode = 'ar'; menuOpen = false; $('#menu').classList.add('hide'); $('#arui').style.display = 'block'; $('#hud').classList.remove('hide');
+  renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.setClearColor(0x000000, 0);
+  await renderer.xr.setSession(arSession);
+  sky.visible = panoMesh.visible = ground.visible = runway.visible = scenery.visible = sock.visible = false; shadowCatcher.visible = true; scene.fog = null;
+  arPad.visible = true; world.visible = false; setPhys(true); placed = false; walls = []; ring.visible = true;
+  const vs = await arSession.requestReferenceSpace('viewer'); hitSrc = await arSession.requestHitTestSource({space:vs});
+  arSession.addEventListener('select', () => {
+    if (!reticle.visible) return;
+    world.position.setFromMatrixPosition(reticle.matrix);
+    const cp = new V3(); renderer.xr.getCamera(camera).getWorldPosition(cp);
+    world.rotation.y = Math.atan2(cp.z - world.position.z, -(cp.x - world.position.x));
+    world.visible = true; placed = true; reticle.visible = false; resetPlane();
+    $('#arMsg').textContent = 'Lądowisko postawione. Gaz RT i leć po pokoju. Dotknij ekranu, by je przenieść';
+    placed = false;
+  });
+  arSession.addEventListener('end', () => endAR(true));
+}
+function endAR(fromEvent) {
+  if (!fromEvent && arSession) { arSession.end(); return; }
+  arSession = null; hitSrc = null; renderer.xr.enabled = false; setPhys(false); ring.visible = false; walls = []; world.position.set(0, 0, 0); world.rotation.set(0, 0, 0); world.visible = true;
+  arPad.visible = false; reticle.visible = false; $('#arui').style.display = 'none'; renderer.setClearColor(SKY, 1);
+  mode = 'menu'; applyScene(); resetPlane(); menuOpen = true; $('#menu').classList.remove('hide'); $('#hud').classList.add('hide'); mode = 'menu'; resize();
+}
+$('#arExit').onclick = () => endAR();
+
+/* ---------- main loop ---------- */
+let last = performance.now(), acc = 0, orbit = 0;
+const camPos = new V3(), camQ = new Q(), tq = new Q(), hq = new Q(), m4 = new THREE.Matrix4();
+function updateCamera(dt) {
+  const pp = st.pos, pilot = PILOT.clone().setY(S.scene === 'scan' && panoTex ? S.eyeH : 1.7);
+  const immersive = mode === 'vr' || mode === '360';
+  camera.fov = mode === 'vr' ? S.vfov : 70;
+  if (mode === 'menu') {
+    orbit += dt * 0.12; camera.fov = 45;
+    camera.position.set(pp.x + Math.cos(orbit) * 4.5, 1.4, pp.z + Math.sin(orbit) * 4.5); camera.lookAt(pp.x - 0.8, 0.2, pp.z);
+    return;
+  }
+  if (S.cam === 'pilot') {
+    camera.position.copy(pilot);
+    const manual = performance.now() - manualLook < 2500;
+    if (immersive && head.got) camera.quaternion.copy(headQ(hq));
+    else if (manual) camera.quaternion.copy(headQ(hq));
+    else {
+      m4.lookAt(pilot, pp, new V3(0, 1, 0)); tq.setFromRotationMatrix(m4);
+      camera.quaternion.slerp(tq, Math.min(1, dt * 6));
+      const dist = pilot.distanceTo(pp); if (mode === 'screen') camera.fov = clamp(70 - dist * 0.25, 22, 70);
+    }
+  } else if (S.cam === 'chase') {
+    const e = tmp.e.setFromQuaternion(st.q, 'YXZ'), yawQ = new Q().setFromAxisAngle(new V3(0, 1, 0), e.y);
+    const want = new V3(0, 0.9, 3.4).applyQuaternion(yawQ).add(pp); want.y = Math.max(want.y, 0.3);
+    camPos.lerp(want, Math.min(1, dt * 4)); camera.position.copy(camPos);
+    if (immersive) { headQ(hq); camera.quaternion.copy(yawQ).multiply(hq); }
+    else { m4.lookAt(camPos, pp, new V3(0, 1, 0)); camera.quaternion.setFromRotationMatrix(m4); }
+  } else {
+    camera.position.copy(new V3(0, 0.12, -0.2).applyQuaternion(st.q).add(pp));
+    camera.quaternion.copy(st.q); if (immersive) camera.quaternion.multiply(headQ(hq));
+  }
+  camera.near = S.cam === 'fpv' ? 0.03 : 0.1;
+}
+function hudText() {
+  const alt = Math.max(0, st.pos.y - P.gear), d = Math.hypot(st.pos.x, st.pos.z), v = st.vel.length(), ind = mode === 'ar';
+  if (ind) return `<span>${(v * 3.6).toFixed(1)} km/h</span><span>wys. ${alt.toFixed(1)} m</span><span>gaz ${Math.round(st.thr * 100)}%</span><span>${d.toFixed(1)} m od lądowiska</span>`;
+  const warn = d > 500 ? ' · Daleko!' : (st.alpha > P.aStall && !st.ground && v > 2 ? ' · Przeciągnięcie!' : '');
+  return `<span>${(v * 3.6).toFixed(0)} km/h</span><span>wys. ${alt.toFixed(0)} m</span><span>gaz ${Math.round(st.thr * 100)}%</span><span>${d.toFixed(0)} m</span><span>${S.trainer ? 'trener' : ''}${pad ? '' : ' · brak pada'}${warn}</span>`;
+}
+let hudT = 0;
+function loop(t, frame) {
+  const now = performance.now(), dt = Math.min(0.05, (now - last) / 1000); last = now;
+  readInput(dt);
+  if (!menuOpen) { acc += dt; while (acc > 1 / 120) { step(1 / 120); acc -= 1 / 120; } }
+  if (st.crashed && now - st.crashed > 3500) resetPlane();
+  plane.position.copy(st.pos); plane.quaternion.copy(st.q);
+  surf.prop.rotation.z += dt * (5 + st.thr * 120); surf.disc.visible = st.thr > 0.15;
+  surf.ailL.rotation.x = inp.roll * 0.35; surf.ailR.rotation.x = -inp.roll * 0.35; surf.ele.rotation.x = -inp.pitch * 0.4; surf.rud.rotation.y = -inp.yaw * 0.4;
+  sun.position.copy(st.pos).add(new V3(30, 60, 20)); sun.target.position.copy(st.pos);
+  const ws = S.wind; sock.rotation.y = Math.PI + Math.sin(now / 900) * 0.1; sock.rotation.z = -Math.max(0, 1.2 - ws * 0.15);
+  if (ac && gain) { const tt = ac.currentTime, on = !menuOpen && S.snd && !st.crashed;
+    osc.frequency.setTargetAtTime(55 + st.thr * 150 + (st.V || 0) * 1.5, tt, 0.05); osc2.frequency.setTargetAtTime((55 + st.thr * 150) * 2.01, tt, 0.05);
+    const dist = mode === 'menu' ? 5 : camera.position.distanceTo(st.pos);
+    gain.gain.setTargetAtTime(on ? (0.02 + st.thr * 0.12) / Math.max(1, dist / 15) : 0, tt, 0.1); }
+  // AR hit test
+  if (mode === 'ar' && frame && hitSrc) {
+    const res = frame.getHitTestResults(hitSrc);
+    scanWalls(frame); roomHits(); ring.scale.setScalar(S.room);
+    if (res.length && (!placed)) { const pose = res[0].getPose(renderer.xr.getReferenceSpace()); reticle.visible = true; reticle.matrix.fromArray(pose.transform.matrix); } else reticle.visible = false;
+  }
+  if (mode !== 'ar') updateCamera(dt);
+  const dist = camera.position.distanceTo(st.pos);
+  marker.visible = mode !== 'ar' && S.cam === 'pilot' && dist > 45 && !menuOpen;
+  marker.position.copy(st.pos); marker.scale.setScalar(dist * 0.035);
+  panoMesh.position.copy(camera.position);
+  sky.position.copy(camera.position);
+  // HUD
+  if (now - hudT > 120) {
+    hudT = now; if (msgTimer && now > msgTimer) msg = '';
+    const h = hudText(), m = msg ? `<div class="msg">${msg}</div>` : '';
+    if (mode === 'ar') $('#arHud').innerHTML = h + `<span>ściany: ${walls.filter(w => w.v).length}</span>` + (msg ? `<span>${msg}</span>` : '');
+    else if (mode === 'vr') $('#hud').innerHTML = `<div class="h vr l">${h}</div><div class="h vr r">${h}</div>${msg ? `<div class="msg vr l">${msg}</div><div class="msg vr r">${msg}</div>` : ''}`;
+    else $('#hud').innerHTML = `<div class="h">${h}</div>${m}`;
+    if (menuOpen) padStatus();
+  }
+  render();
+}
+function padStatus() {
+  const g = pad; $('#pad').classList.toggle('on', !!g);
+  $('#padTxt').textContent = g ? 'Pad połączony: ' + g.id.replace(/\(.*?\)/g, '').slice(0, 42) : 'Pad niepodłączony. Sparuj pada Xbox przez Bluetooth i naciśnij dowolny przycisk.';
+  $$('#bars u').forEach((u, i) => u.style.left = `calc(${((g ? g.axes[i] || 0 : 0) + 1) * 50}% - 1.5px)`);
+}
+function render() {
+  const w = innerWidth, h = innerHeight;
+  if (mode === 'ar') { renderer.render(scene, camera); return; }
+  if (mode === 'vr') {
+    const dpr = renderer.getPixelRatio(), ew = Math.floor(w / 2 * dpr), eh = Math.floor(h * dpr);
+    ensureRT(ew, eh);
+    camera.aspect = (w / 2) / h; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    stereo.eyeSep = S.ipd; stereo.aspect = 1; stereo.update(camera);
+    renderer.setRenderTarget(rtL); renderer.render(scene, stereo.cameraL);
+    renderer.setRenderTarget(rtR); renderer.render(scene, stereo.cameraR);
+    renderer.setRenderTarget(null);
+    postMat.uniforms.tL.value = rtL.texture; postMat.uniforms.tR.value = rtR.texture; postMat.uniforms.k.value = S.lens; postMat.uniforms.asp.value = (w / 2) / h;
+    renderer.render(postScene, postCam);
+    return;
+  }
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+}
+function resize() { renderer.setSize(innerWidth, innerHeight); }
+addEventListener('resize', resize);
+document.addEventListener('visibilitychange', async () => { if (!document.hidden && !menuOpen && mode !== 'screen') { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} } });
+
+syncUI(); applyScene(); resetPlane(); resize();
+camPos.copy(st.pos);
+renderer.setClearColor(SKY, 1);
+renderer.setAnimationLoop(loop);
+window.__rc = {st, inp, S, step, resetPlane, setPhys, start, toggleMenu, keys, get mode() { return mode; }};
+}
+</script>
+</body>
+</html>
