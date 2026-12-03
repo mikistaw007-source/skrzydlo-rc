@@ -109,6 +109,9 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
   </div>
   <div id="roomBox" style="margin-top:8px">
     <div class="seg"><button class="btn" id="scanRoom" style="flex:1">Skanuj pokój (AR)</button><button class="btn alt" id="measRoom" style="flex:1">Zmierz pokój bez AR</button></div>
+    <div class="seg" style="margin-top:8px"><label class="btn alt" style="flex:1;text-align:center">Wczytaj model 3D domu (.glb, .obj)<input type="file" id="modelFile" accept=".glb,.gltf,.obj,model/gltf-binary" hidden></label></div>
+    <div class="row" id="modelRow" style="display:none"><span>Rozmiar modelu (najdłuższy bok)</span><input type="range" id="mSize" min="2" max="30" step="0.5"><output id="mSizeO"></output></div>
+    <div class="row" id="modelRow2" style="display:none"><span>Obrót modelu</span><input type="range" id="mRot" min="0" max="360" step="15"><output id="mRotO"></output></div>
     <div class="row" style="border:0"><span><b>Tablet:</b> odbierz skan z telefonu</span><button class="btn alt" id="recvBtn">Odbierz</button></div>
     <div id="recvCode" class="note" style="display:none;font-size:15px"></div>
     <div class="row" style="border:0"><span><b>Telefon:</b> kod z tabletu</span><input id="sendCode" inputmode="numeric" maxlength="5" placeholder="12345" style="width:6em;padding:10px;border:2px solid var(--line);border-radius:10px"><button class="btn" id="sendBtn">Wyślij</button></div>
@@ -151,6 +154,7 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
 </div>
 
 <script>/*THREE*/</script>
+<script>/*LOADERS*/</script>
 <script>
 {
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -585,6 +589,7 @@ function syncUI() {
   $('#arBox').style.display = S.mode === 'ar' ? '' : 'none';
   $('#scanBox').style.display = S.scene === 'scan' ? '' : 'none';
   $('#roomBox').style.display = S.scene === 'room' ? '' : 'none';
+  if (model.obj) { $('#mSize').value = model.size; $('#mSizeO').textContent = model.size + ' m'; $('#mRot').value = model.rot; $('#mRotO').textContent = model.rot + '°'; }
   for (const [id, fmt] of Object.entries({wind:v => v + ' m/s', rates:v => Math.round(v * 100) + '%', ipd:v => Math.round(v * 1000) + ' mm', vfov:v => v + '°', lens:v => Math.round(v * 100), panoRot:v => v + '°', eyeH:v => v + ' m', room:v => v + ' m'})) {
     $('#' + id).value = S[id]; $('#' + id + 'O').textContent = fmt(S[id]);
   }
@@ -682,7 +687,8 @@ function loadRoom(arr) {
     for (let r = 0.5; r < 6; r += VOX) { if (blocked(dx * r, 0.25, dz * r) || blocked(dx * r, 0.6, dz * r)) break; free = r; }
     if (free > best) { best = free; room.spawn.set(dx * 0.6, 0, dz * 0.6); room.spawnH = Math.atan2(-dx, -dz); }
   }
-  room.ready = true;
+  room.ready = true; voxMesh.visible = true; room.isModel = false;
+  if (model.obj && !model.fitting) { roomGroup.remove(model.obj); }
   $('#roomInfo').textContent = `Pokój wczytany: ${n} klocków, ${((room.max.x - room.min.x)).toFixed(1)} × ${((room.max.z - room.min.z)).toFixed(1)} m, wysokość ${room.max.y.toFixed(1)} m. Możesz zeskanować go jeszcze raz.`;
 }
 function blocked(x, y, z) { return room.occ.has(vkey(Math.floor(x / VOX), Math.floor(y / VOX), Math.floor(z / VOX))); }
@@ -803,6 +809,69 @@ $('#mDone').onclick = () => {
   $('#roomInfo').textContent = `Pokój zmierzony: ${(b - a).toFixed(1)} × ${(d - c).toFixed(1)} m, wysokość ${meas.h.toFixed(1)} m. Możesz go wysłać na tablet albo lecieć.`;
 };
 
+/* ---------- imported 3D model of the home (GLB / OBJ from a scanning app) ---------- */
+const model = {obj:null, buf:null, name:'', size:0, rot:0};
+function parseModel(buf, name) {
+  return new Promise((ok, no) => {
+    if (/\.obj$/i.test(name)) { try { ok(new THREE.OBJLoader().parse(new TextDecoder().decode(buf))); } catch (e) { no(e); } return; }
+    new THREE.GLTFLoader().parse(buf, '', g => ok(g.scene), no);
+  });
+}
+async function setModel(buf, name, store, opts) {
+  $('#roomInfo').textContent = 'Wczytuję model ' + name + '…';
+  let obj; try { obj = await parseModel(buf, name); } catch (e) { $('#roomInfo').textContent = 'Nie umiem otworzyć tego pliku. Wyeksportuj model jako GLB albo OBJ.'; return; }
+  obj.traverse(o => { if (o.isMesh) {
+    if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    o.material = mats.map(m => m && m.map ? new THREE.MeshBasicMaterial({map:m.map, side:THREE.DoubleSide}) : new THREE.MeshLambertMaterial({color:m && m.color ? m.color : 0xcccccc, side:THREE.DoubleSide, vertexColors:!!o.geometry.attributes.color}));
+    if (o.material.length === 1) o.material = o.material[0];
+    o.receiveShadow = true;
+  } });
+  if (model.obj) roomGroup.remove(model.obj);
+  model.obj = obj; model.buf = buf; model.name = name;
+  const bb = new THREE.Box3().setFromObject(obj), sz = bb.getSize(new V3()), longest = Math.max(sz.x, sz.z);
+  model.raw = longest; model.size = opts && opts.size || (longest > 1.5 && longest < 25 ? +longest.toFixed(1) : 6); model.rot = opts && opts.rot || 0;
+  roomGroup.add(obj); fitModel();
+  if (store) dbPut({buf, name, size:model.size, rot:model.rot}, 'model');
+}
+function fitModel() {
+  const o = model.obj; if (!o) return;
+  o.position.set(0, 0, 0); o.rotation.set(0, model.rot * Math.PI / 180, 0); o.scale.setScalar(1); o.updateMatrixWorld(true);
+  let bb = new THREE.Box3().setFromObject(o); const sz = bb.getSize(new V3());
+  o.scale.setScalar(model.size / Math.max(sz.x, sz.z, 0.001)); o.updateMatrixWorld(true);
+  bb = new THREE.Box3().setFromObject(o); const c = bb.getCenter(new V3());
+  o.position.set(-c.x, -bb.min.y, -c.z); o.updateMatrixWorld(true);
+  // voxelise the triangles for collisions
+  const set = new Set(), a = new V3(), b = new V3(), cc = new V3(), q = new V3(), step = VOX * 0.5;
+  let tris = 0;
+  o.traverse(m => {
+    if (!m.isMesh) return; const g = m.geometry, pos = g.attributes.position, idx = g.index, n = idx ? idx.count : pos.count;
+    for (let t = 0; t < n; t += 3) {
+      const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
+      a.fromBufferAttribute(pos, i0).applyMatrix4(m.matrixWorld); b.fromBufferAttribute(pos, i1).applyMatrix4(m.matrixWorld); cc.fromBufferAttribute(pos, i2).applyMatrix4(m.matrixWorld);
+      const L = Math.max(a.distanceTo(b), b.distanceTo(cc), cc.distanceTo(a)), k = Math.min(60, Math.ceil(L / step)); tris++;
+      for (let u = 0; u <= k; u++) for (let v = 0; v <= k - u; v++) {
+        const w = k ? 1 / k : 0; q.set(0, 0, 0).addScaledVector(a, 1 - (u + v) * w).addScaledVector(b, u * w).addScaledVector(cc, v * w);
+        if (q.y < VOX) continue; set.add(vkey(Math.floor(q.x / VOX), Math.floor(q.y / VOX), Math.floor(q.z / VOX)));
+      }
+    }
+  });
+  // add a floor layer so bounds and spawn work
+  const bb2 = new THREE.Box3().setFromObject(o);
+  for (let i = Math.floor(bb2.min.x / VOX); i <= Math.floor(bb2.max.x / VOX); i += 4) for (let k = Math.floor(bb2.min.z / VOX); k <= Math.floor(bb2.max.z / VOX); k += 4) set.add(vkey(i, 0, k));
+  model.fitting = true; loadRoom(new Int16Array([...set].flatMap(k => k.split(',').map(Number)).slice(0, MAXV * 3))); model.fitting = false;
+  if (!model.obj.parent) roomGroup.add(model.obj);
+  room.occ = set; voxMesh.visible = false; room.isModel = true;
+  $('#modelRow').style.display = $('#modelRow2').style.display = '';
+  S.scene = 'room'; applyScene(); resetPlane(); syncUI();
+  $('#roomInfo').textContent = `Model „${model.name}” wczytany (${tris} trójkątów). Ustaw rozmiar tak, by pokój miał prawdziwe wymiary, np. 4–8 m.`;
+}
+$('#modelFile').onchange = async e => { const f = e.target.files[0]; if (f) setModel(await f.arrayBuffer(), f.name, true); };
+$('#mSize').onchange = e => { model.size = +e.target.value; fitModel(); dbPut({buf:model.buf, name:model.name, size:model.size, rot:model.rot}, 'model'); };
+$('#mRot').onchange = e => { model.rot = +e.target.value; fitModel(); dbPut({buf:model.buf, name:model.name, size:model.size, rot:model.rot}, 'model'); };
+$('#mSize').oninput = e => $('#mSizeO').textContent = e.target.value + ' m'; $('#mRot').oninput = e => $('#mRotO').textContent = e.target.value + '°';
+dbGet('model', m => m && m.buf && setModel(m.buf, m.name, false, m));
+
 /* ---------- phone -> tablet transfer (WebRTC via PeerJS) ---------- */
 let peer = null;
 function loadPeer() {
@@ -825,6 +894,8 @@ async function receiveRoom() {
   peer.on('connection', c => {
     c.on('data', d => {
       try {
+        if (d && d.type === 'model') { const buf = d.data instanceof ArrayBuffer ? d.data : d.data.buffer.slice(d.data.byteOffset, d.data.byteOffset + d.data.byteLength);
+          setModel(buf, d.name, true, d).then(() => { out.textContent = 'Odebrano model domu z telefonu. Możesz lecieć!'; c.send('ok'); }); return; }
         const buf = d instanceof ArrayBuffer ? d : d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : null;
         const arr = new Int16Array(buf); if (arr.length < 30) throw 0;
         loadRoom(arr); dbPut(arr.buffer.slice(0), 'room'); S.scene = 'room'; save(); applyScene(); resetPlane(); syncUI();
@@ -844,7 +915,10 @@ async function sendRoom() {
   peer.on('error', e => { info.textContent = e.type === 'peer-unavailable' ? 'Nie widzę tabletu z tym kodem. Sprawdź kod i czy tablet czeka.' : 'Błąd połączenia: ' + e.type; });
   peer.on('open', () => {
     const c = peer.connect(PFX + code, {reliable:true});
-    c.on('open', () => { c.send(packRoom().buffer); info.textContent = 'Wysyłam…'; });
+    c.on('open', () => {
+      if (room.isModel && model.buf) c.send({type:'model', name:model.name, size:model.size, rot:model.rot, data:model.buf}); else c.send(packRoom().buffer);
+      info.textContent = 'Wysyłam…' + (room.isModel ? ' (duży model może iść minutę)' : '');
+    });
     c.on('data', d => { if (d === 'ok') info.textContent = 'Wysłane! Pokój jest już na tablecie.'; });
   });
 }
