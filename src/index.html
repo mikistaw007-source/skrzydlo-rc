@@ -58,6 +58,7 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
 .stick{position:fixed;bottom:24px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.35);pointer-events:auto;display:none;touch-action:none}
 .stick i{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px;border-radius:50%;background:rgba(255,255,255,.75)}
 #stL{left:24px}#stR{right:24px}
+#ed label{font-size:13px;color:var(--mute)}.num{display:block;width:100%;padding:10px;font-size:16px;border:2px solid var(--line);border-radius:10px;color:var(--ink)}
 #arui{position:fixed;inset:0;pointer-events:none;display:none}
 #arui .msg{font-size:20px;top:auto;bottom:40px}
 #arui button{pointer-events:auto;position:absolute;top:16px;right:16px}
@@ -84,6 +85,35 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
     <button class="btn alt" id="mCancel">Anuluj</button><button class="btn" id="mDone">Gotowe</button>
   </div>
 </div>
+<div id="ed" style="position:fixed;inset:0;display:none;background:#f4f6f5;z-index:6;touch-action:none;overflow:auto">
+  <div style="display:flex;flex-wrap:wrap;gap:12px;padding:12px;min-height:100%">
+    <div style="flex:1 1 420px;display:flex;flex-direction:column;gap:8px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">Twój pokój z góry</h2><button class="btn alt" id="edClose">Zamknij</button></div>
+      <canvas id="edC" style="width:100%;flex:1;min-height:320px;background:#fff;border-radius:14px;border:2px solid var(--line);touch-action:none"></canvas>
+      <p class="note" style="margin:0">Przeciągaj meble palcem. Dotknij mebla, żeby go obrócić, zmienić rozmiar albo usunąć.</p>
+    </div>
+    <div style="flex:1 1 300px;max-width:520px">
+      <h2 style="margin-top:0">1. Wymiary pokoju (m)</h2>
+      <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <label>Szerokość<input id="edW" type="number" step="0.1" min="1" max="20" class="num"></label>
+        <label>Długość<input id="edL" type="number" step="0.1" min="1" max="20" class="num"></label>
+        <label>Wysokość<input id="edH" type="number" step="0.1" min="1.8" max="6" class="num"></label>
+      </div>
+      <h2>2. Dodaj meble</h2>
+      <div class="grid" id="edPal" style="grid-template-columns:repeat(3,minmax(0,1fr))"></div>
+      <div id="edSel" style="display:none;margin-top:10px;padding:10px;background:#fff;border-radius:12px;border:2px solid var(--acc)">
+        <b id="edSelName"></b>
+        <div class="grid" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:6px">
+          <label>Szer.<input id="edSw" type="number" step="0.05" min="0.1" class="num"></label><label>Głęb.<input id="edSd" type="number" step="0.05" min="0.1" class="num"></label><label>Wys.<input id="edSh" type="number" step="0.05" min="0.05" class="num"></label>
+        </div>
+        <div class="seg" style="margin-top:6px"><button class="btn alt" id="edRot">Obróć</button><button class="btn alt" id="edDel">Usuń</button></div>
+      </div>
+      <h2>3. Zdjęcia ścian (nieobowiązkowe)</h2>
+      <div class="grid" id="edWalls" style="grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+      <button class="go" id="edGo" style="position:static;width:100%;margin-top:16px">Gotowe, leć!</button>
+    </div>
+  </div>
+</div>
 <div id="menu">
 <div class="panel">
   <h1>Skrzydło <span>RC</span></h1>
@@ -108,6 +138,7 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
     <button class="opt" data-scene="room">Mój pokój 3D</button>
   </div>
   <div id="roomBox" style="margin-top:8px">
+    <div class="seg" style="margin-bottom:8px"><button class="btn" id="edOpen" style="flex:1;background:#ff5a1f;min-height:52px">Zbuduj pokój palcem (najprostsze)</button></div>
     <div class="seg"><button class="btn" id="scanRoom" style="flex:1">Skanuj pokój (AR)</button><button class="btn alt" id="measRoom" style="flex:1">Zmierz pokój bez AR</button></div>
     <div class="seg" style="margin-top:8px"><label class="btn alt" style="flex:1;text-align:center">Wczytaj model 3D domu (.glb, .obj)<input type="file" id="modelFile" accept=".glb,.gltf,.obj,model/gltf-binary" hidden></label></div>
     <div class="row" id="modelRow" style="display:none"><span>Rozmiar modelu (najdłuższy bok)</span><input type="range" id="mSize" min="2" max="30" step="0.5"><output id="mSizeO"></output></div>
@@ -688,7 +719,7 @@ function loadRoom(arr) {
     if (free > best) { best = free; room.spawn.set(dx * 0.6, 0, dz * 0.6); room.spawnH = Math.atan2(-dx, -dz); }
   }
   room.ready = true; voxMesh.visible = true; room.isModel = false;
-  if (model.obj && !model.fitting) { roomGroup.remove(model.obj); }
+  if (!model.fitting) { if (model.obj) roomGroup.remove(model.obj); roomGroup.remove(designGroup); room.built = false; }
   $('#roomInfo').textContent = `Pokój wczytany: ${n} klocków, ${((room.max.x - room.min.x)).toFixed(1)} × ${((room.max.z - room.min.z)).toFixed(1)} m, wysokość ${room.max.y.toFixed(1)} m. Możesz zeskanować go jeszcze raz.`;
 }
 function blocked(x, y, z) { return room.occ.has(vkey(Math.floor(x / VOX), Math.floor(y / VOX), Math.floor(z / VOX))); }
@@ -698,7 +729,7 @@ function roomCollide() {
   if (p.y > 0.12 && (blocked(p.x, p.y, p.z) || blocked(f.x, f.y, f.z))) return crash(0, 'Uderzenie!');
   if (p.x < room.min.x - 0.3 || p.x > room.max.x + 0.3 || p.z < room.min.z - 0.3 || p.z > room.max.z + 0.3 || p.y > room.max.y + 0.2) crash(0, 'Poza pokojem!');
 }
-dbGet('room', a => { loadRoom(new Int16Array(a)); applyScene(); resetPlane(); });
+dbGet('room', a => { if (S.roomSrc && S.roomSrc !== 'scan') return; loadRoom(new Int16Array(a)); applyScene(); resetPlane(); });
 
 async function startScan() {
   if (!navigator.xr) { $('#roomInfo').textContent = 'Ta przeglądarka nie ma AR. Użyj przycisku „Zmierz pokój bez AR”, który działa na każdym telefonie.'; return; }
@@ -737,7 +768,7 @@ $('#scanRoom').onclick = startScan;
 $('#scanSave').onclick = () => {
   const arr = packScan();
   if (!arr) { $('#arMsg').textContent = 'Za mało punktów. Skanuj dalej, powoli, z odległości 0,5 do 3 m.'; return; }
-  dbPut(arr.buffer, 'room'); room.pendingArr = arr; S.scene = 'room'; save(); endAR();
+  dbPut(arr.buffer, 'room'); room.pendingArr = arr; S.scene = 'room'; S.roomSrc = 'scan'; save(); endAR();
 };
 
 /* ---------- room measuring without AR (camera + gyroscope) ---------- */
@@ -805,7 +836,7 @@ $('#mDone').onclick = () => {
     for (let t = 0; t <= L; t += VOX / 2) { const x = p.x + (q.x - p.x) * t / L, z = p.z + (q.z - p.z) * t / L; for (let j = 0; j <= Hj; j++) set.add(vkey(Math.floor(x / VOX), j, Math.floor(z / VOX))); }
   }
   const arr = new Int16Array([...set].flatMap(k => k.split(',').map(Number)).slice(0, MAXV * 3));
-  loadRoom(arr); dbPut(arr.buffer.slice(0), 'room'); S.scene = 'room'; save(); applyScene(); resetPlane(); syncUI(); stopMeasure();
+  loadRoom(arr); dbPut(arr.buffer.slice(0), 'room'); S.scene = 'room'; S.roomSrc = 'scan'; save(); applyScene(); resetPlane(); syncUI(); stopMeasure();
   $('#roomInfo').textContent = `Pokój zmierzony: ${(b - a).toFixed(1)} × ${(d - c).toFixed(1)} m, wysokość ${meas.h.toFixed(1)} m. Możesz go wysłać na tablet albo lecieć.`;
 };
 
@@ -832,7 +863,7 @@ async function setModel(buf, name, store, opts) {
   const bb = new THREE.Box3().setFromObject(obj), sz = bb.getSize(new V3()), longest = Math.max(sz.x, sz.z);
   model.raw = longest; model.size = opts && opts.size || (longest > 1.5 && longest < 25 ? +longest.toFixed(1) : 6); model.rot = opts && opts.rot || 0;
   roomGroup.add(obj); fitModel();
-  if (store) dbPut({buf, name, size:model.size, rot:model.rot}, 'model');
+  if (store) { dbPut({buf, name, size:model.size, rot:model.rot}, 'model'); S.roomSrc = 'model'; save(); }
 }
 function fitModel() {
   const o = model.obj; if (!o) return;
@@ -860,7 +891,7 @@ function fitModel() {
   const bb2 = new THREE.Box3().setFromObject(o);
   for (let i = Math.floor(bb2.min.x / VOX); i <= Math.floor(bb2.max.x / VOX); i += 4) for (let k = Math.floor(bb2.min.z / VOX); k <= Math.floor(bb2.max.z / VOX); k += 4) set.add(vkey(i, 0, k));
   model.fitting = true; loadRoom(new Int16Array([...set].flatMap(k => k.split(',').map(Number)).slice(0, MAXV * 3))); model.fitting = false;
-  if (!model.obj.parent) roomGroup.add(model.obj);
+  if (!model.obj.parent) roomGroup.add(model.obj); roomGroup.remove(designGroup); room.built = false;
   room.occ = set; voxMesh.visible = false; room.isModel = true;
   $('#modelRow').style.display = $('#modelRow2').style.display = '';
   S.scene = 'room'; applyScene(); resetPlane(); syncUI();
@@ -870,7 +901,88 @@ $('#modelFile').onchange = async e => { const f = e.target.files[0]; if (f) setM
 $('#mSize').onchange = e => { model.size = +e.target.value; fitModel(); dbPut({buf:model.buf, name:model.name, size:model.size, rot:model.rot}, 'model'); };
 $('#mRot').onchange = e => { model.rot = +e.target.value; fitModel(); dbPut({buf:model.buf, name:model.name, size:model.size, rot:model.rot}, 'model'); };
 $('#mSize').oninput = e => $('#mSizeO').textContent = e.target.value + ' m'; $('#mRot').oninput = e => $('#mRotO').textContent = e.target.value + '°';
-dbGet('model', m => m && m.buf && setModel(m.buf, m.name, false, m));
+dbGet('model', m => m && m.buf && S.roomSrc === 'model' && setModel(m.buf, m.name, false, m));
+
+/* ---------- hand-built room (editor on the tablet) ---------- */
+const FURN = {bed:['Łóżko', 2, 1.6, 0.5, '#6d8fc9'], desk:['Biurko', 1.2, 0.6, 0.75, '#b0855a'], ward:['Szafa', 1, 0.6, 2, '#8a6a4a'], table:['Stół', 1.4, 0.8, 0.75, '#c49a6c'],
+  sofa:['Kanapa', 2, 0.9, 0.85, '#7a8c6a'], chair:['Krzesło', 0.45, 0.45, 0.9, '#a0704a'], tv:['Szafka RTV', 1.6, 0.45, 0.5, '#555c63'], shelf:['Regał', 0.8, 0.35, 1.8, '#9b7b5b'], lamp:['Lampa', 0.3, 0.3, 1.6, '#e0c060']};
+const WALLN = ['Ściana górna', 'Ściana prawa', 'Ściana dolna', 'Ściana lewa'];
+let D = {W:4, L:3.5, H:2.5, items:[{t:'bed', x:-1, z:-0.85, w:2, d:1.6, h:0.5}, {t:'desk', x:1.3, z:1.3, w:1.2, d:0.6, h:0.75}, {t:'ward', x:1.45, z:-1.4, w:1, d:0.6, h:2}]};
+try { const sv = JSON.parse(localStorage.getItem('rcRoomDesign') || 'null'); if (sv && sv.W) D = sv; } catch (e) {}
+const wallTex = [null, null, null, null];
+let edSel = -1, edDrag = null;
+const edC = $('#edC');
+function edScale() { const r = edC.getBoundingClientRect(); return {r, k:Math.min((r.width - 40) / D.W, (r.height - 40) / D.L)}; }
+function edDraw() {
+  const {r, k} = edScale(), dpr = devicePixelRatio || 1; edC.width = r.width * dpr; edC.height = r.height * dpr;
+  const g = edC.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, r.width, r.height);
+  const cx = r.width / 2, cz = r.height / 2, X = x => cx + x * k, Z = z => cz + z * k;
+  g.fillStyle = '#efe6d8'; g.fillRect(X(-D.W / 2), Z(-D.L / 2), D.W * k, D.L * k);
+  g.lineWidth = 6; g.strokeStyle = '#13212b'; g.strokeRect(X(-D.W / 2), Z(-D.L / 2), D.W * k, D.L * k);
+  g.font = '600 13px Barlow,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#5b6b75'; g.fillText(D.W.toFixed(1) + ' m', cx, Z(-D.L / 2) - 12); g.save(); g.translate(X(-D.W / 2) - 12, cz); g.rotate(-Math.PI / 2); g.fillText(D.L.toFixed(1) + ' m', 0, 0); g.restore();
+  D.items.forEach((it, i) => {
+    g.fillStyle = FURN[it.t][4]; g.fillRect(X(it.x - it.w / 2), Z(it.z - it.d / 2), it.w * k, it.d * k);
+    if (i === edSel) { g.lineWidth = 3; g.strokeStyle = '#ff5a1f'; g.strokeRect(X(it.x - it.w / 2), Z(it.z - it.d / 2), it.w * k, it.d * k); }
+    g.fillStyle = '#fff'; g.fillText(FURN[it.t][0], X(it.x), Z(it.z));
+  });
+  g.fillStyle = '#ff5a1f'; g.beginPath(); g.arc(cx, cz, 7, 0, 7); g.fill(); g.fillStyle = '#13212b'; g.fillText('Ty', cx, cz + 18);
+}
+function edPick(e) { const {r, k} = edScale(), x = (e.clientX - r.left - r.width / 2) / k, z = (e.clientY - r.top - r.height / 2) / k;
+  for (let i = D.items.length - 1; i >= 0; i--) { const it = D.items[i]; if (Math.abs(x - it.x) <= it.w / 2 && Math.abs(z - it.z) <= it.d / 2) return {i, ox:x - it.x, oz:z - it.z}; } return null; }
+const edClampIt = it => { it.x = clamp(it.x, -D.W / 2 + it.w / 2, D.W / 2 - it.w / 2); it.z = clamp(it.z, -D.L / 2 + it.d / 2, D.L / 2 - it.d / 2); };
+edC.addEventListener('pointerdown', e => { const h = edPick(e); edSel = h ? h.i : -1; edDrag = h; if (h) edC.setPointerCapture(e.pointerId); edSync(); });
+edC.addEventListener('pointermove', e => { if (!edDrag) return; const {r, k} = edScale(), it = D.items[edDrag.i];
+  it.x = Math.round(((e.clientX - r.left - r.width / 2) / k - edDrag.ox) * 20) / 20; it.z = Math.round(((e.clientY - r.top - r.height / 2) / k - edDrag.oz) * 20) / 20; edClampIt(it); edDraw(); });
+edC.addEventListener('pointerup', () => { edDrag = null; edSave(); });
+function edSave() { try { localStorage.setItem('rcRoomDesign', JSON.stringify(D)); } catch (e) {} }
+function edSync() {
+  $('#edW').value = D.W; $('#edL').value = D.L; $('#edH').value = D.H;
+  const it = D.items[edSel]; $('#edSel').style.display = it ? '' : 'none';
+  if (it) { $('#edSelName').textContent = FURN[it.t][0]; $('#edSw').value = it.w; $('#edSd').value = it.d; $('#edSh').value = it.h; }
+  edDraw();
+}
+$('#edPal').innerHTML = Object.entries(FURN).map(([k, f]) => `<button class="opt" data-f="${k}" style="text-align:center;border-left:8px solid ${f[4]}">${f[0]}</button>`).join('');
+$$('#edPal [data-f]').forEach(b => b.onclick = () => { const f = FURN[b.dataset.f]; D.items.push({t:b.dataset.f, x:0.6, z:0.6, w:f[1], d:f[2], h:f[3]}); edClampIt(D.items[D.items.length - 1]); edSel = D.items.length - 1; edSave(); edSync(); });
+$('#edWalls').innerHTML = WALLN.map((n, i) => `<label class="btn alt" style="text-align:center;font-size:14px" id="wl${i}">${n}: zdjęcie<input type="file" accept="image/*" capture="environment" hidden data-w="${i}"></label>`).join('');
+$$('#edWalls input').forEach(inp => inp.onchange = e => { const f = e.target.files[0]; if (!f) return; const i = +inp.dataset.w; dbPut(f, 'wall' + i); setWallTex(i, f); });
+function setWallTex(i, blob) {
+  const img = new Image(), u = URL.createObjectURL(blob);
+  img.onload = () => { const c = document.createElement('canvas'), w = Math.min(1024, img.width); c.width = w; c.height = Math.round(img.height * w / img.width); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    wallTex[i] = new THREE.CanvasTexture(c); URL.revokeObjectURL(u); const l = $('#wl' + i); if (l) l.firstChild.textContent = WALLN[i] + ' ✓'; if (room.built) buildDesigned(); };
+  img.src = u;
+}
+for (let i = 0; i < 4; i++) dbGet('wall' + i, b => setWallTex(i, b));
+['W', 'L', 'H'].forEach(k => $('#ed' + k).onchange = e => { D[k] = clamp(+e.target.value || D[k], k === 'H' ? 1.8 : 1, k === 'H' ? 6 : 20); D.items.forEach(edClampIt); edSave(); edSync(); });
+[['Sw', 'w'], ['Sd', 'd'], ['Sh', 'h']].forEach(([id, k]) => $('#ed' + id).onchange = e => { const it = D.items[edSel]; if (!it) return; it[k] = clamp(+e.target.value || it[k], 0.05, 6); edClampIt(it); edSave(); edSync(); });
+$('#edRot').onclick = () => { const it = D.items[edSel]; if (!it) return; [it.w, it.d] = [it.d, it.w]; edClampIt(it); edSave(); edSync(); };
+$('#edDel').onclick = () => { if (edSel < 0) return; D.items.splice(edSel, 1); edSel = -1; edSave(); edSync(); };
+$('#edOpen').onclick = () => { $('#ed').style.display = 'block'; mode = 'editor'; requestAnimationFrame(edSync); };
+$('#edClose').onclick = () => { $('#ed').style.display = 'none'; mode = 'menu'; };
+$('#edGo').onclick = () => { edSave(); buildDesigned(); S.scene = 'room'; S.roomSrc = 'design'; save(); $('#ed').style.display = 'none'; mode = 'menu'; applyScene(); resetPlane(); syncUI(); start(); };
+addEventListener('resize', () => { if ($('#ed').style.display === 'block') edDraw(); });
+const designGroup = new THREE.Group();
+function woodTex() { return canvasTex(256, 256, (g, w, h) => { g.fillStyle = '#b98d5f'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 32) { g.fillStyle = `hsl(30,${35 + Math.random() * 10}%,${40 + Math.random() * 8}%)`; g.fillRect(0, y + 1, w, 30); } }, [1, 1]); }
+function buildDesigned() {
+  designGroup.clear();
+  const {W, L, H} = D, mk = (geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.receiveShadow = true; designGroup.add(m); return m; };
+  const ft = woodTex(); ft.repeat.set(W / 1.2, L / 1.2);
+  mk(new THREE.PlaneGeometry(W, L), new THREE.MeshLambertMaterial({map:ft}), 0, 0.001, 0).rotation.x = -Math.PI / 2;
+  mk(new THREE.PlaneGeometry(W, L), new THREE.MeshLambertMaterial({color:0xf2f2ee}), 0, H, 0).rotation.x = Math.PI / 2;
+  const walls = [[W, 0, -L / 2, 0], [L, W / 2, 0, -Math.PI / 2], [W, 0, L / 2, Math.PI], [L, -W / 2, 0, Math.PI / 2]];
+  walls.forEach(([len, x, z, ry], i) => { const m = mk(new THREE.PlaneGeometry(len, H), wallTex[i] ? new THREE.MeshBasicMaterial({map:wallTex[i]}) : new THREE.MeshLambertMaterial({color:[0xdfe6e2, 0xe6e0d6, 0xdfe6e2, 0xe6e0d6][i]}), x, H / 2, z); m.rotation.y = ry; });
+  const set = new Set(), Wi = Math.ceil(W / 2 / VOX), Li = Math.ceil(L / 2 / VOX), Hj = Math.round(H / VOX);
+  for (let i = -Wi; i < Wi; i++) for (let k = -Li; k < Li; k++) { set.add(vkey(i, 0, k)); set.add(vkey(i, Hj, k)); }
+  for (let j = 0; j <= Hj; j++) { for (let i = -Wi - 1; i <= Wi; i++) { set.add(vkey(i, j, -Li - 1)); set.add(vkey(i, j, Li)); } for (let k = -Li - 1; k <= Li; k++) { set.add(vkey(-Wi - 1, j, k)); set.add(vkey(Wi, j, k)); } }
+  for (const it of D.items) {
+    const f = FURN[it.t], b = mk(new THREE.BoxGeometry(it.w, it.h, it.d), new THREE.MeshLambertMaterial({color:f[4]}), it.x, it.h / 2, it.z); b.castShadow = true;
+    for (let x = it.x - it.w / 2; x < it.x + it.w / 2; x += VOX / 2) for (let z = it.z - it.d / 2; z < it.z + it.d / 2; z += VOX / 2) for (let y = 0; y < it.h; y += VOX / 2) set.add(vkey(Math.floor(x / VOX), Math.floor(y / VOX), Math.floor(z / VOX)));
+  }
+  model.fitting = true; loadRoom(new Int16Array([...set].flatMap(k => k.split(',').map(Number)).slice(0, MAXV * 3))); model.fitting = false;
+  if (model.obj) roomGroup.remove(model.obj);
+  roomGroup.add(designGroup); voxMesh.visible = false; room.built = true;
+  $('#roomInfo').textContent = `Pokój zbudowany: ${W} × ${L} m, wysokość ${H} m, mebli: ${D.items.length}.`;
+}
 
 /* ---------- phone -> tablet transfer (WebRTC via PeerJS) ---------- */
 let peer = null;
@@ -898,7 +1010,7 @@ async function receiveRoom() {
           setModel(buf, d.name, true, d).then(() => { out.textContent = 'Odebrano model domu z telefonu. Możesz lecieć!'; c.send('ok'); }); return; }
         const buf = d instanceof ArrayBuffer ? d : d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : null;
         const arr = new Int16Array(buf); if (arr.length < 30) throw 0;
-        loadRoom(arr); dbPut(arr.buffer.slice(0), 'room'); S.scene = 'room'; save(); applyScene(); resetPlane(); syncUI();
+        loadRoom(arr); dbPut(arr.buffer.slice(0), 'room'); S.scene = 'room'; S.roomSrc = 'scan'; save(); applyScene(); resetPlane(); syncUI();
         out.textContent = 'Odebrano pokój z telefonu. Możesz lecieć!'; c.send('ok'); buzz(200);
       } catch (e) { out.textContent = 'Odebrane dane są uszkodzone. Wyślij jeszcze raz.'; }
     });
@@ -1101,7 +1213,7 @@ function resize() { renderer.setSize(innerWidth, innerHeight); }
 addEventListener('resize', resize);
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && !menuOpen && mode !== 'screen') { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} } });
 
-syncUI(); applyScene(); resetPlane(); resize();
+syncUI(); if (S.roomSrc === 'design') buildDesigned(); applyScene(); resetPlane(); resize();
 camPos.copy(st.pos);
 renderer.setClearColor(SKY, 1);
 renderer.setAnimationLoop(loop);
