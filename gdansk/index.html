@@ -21,6 +21,9 @@ canvas{display:block}
 .b{background:#000a;border:2px solid #fff6;color:#fff;border-radius:12px;padding:8px 12px;font-size:15px;font-weight:600;cursor:pointer}
 #map{position:fixed;right:10px;top:62px;width:130px;height:130px;border-radius:10px;border:2px solid #fff6;z-index:5;pointer-events:none}
 #msg{position:fixed;left:50%;top:22%;transform:translateX(-50%);padding:10px 18px;border-radius:12px;background:#000b;font-size:20px;font-weight:700;opacity:0;transition:opacity .3s;pointer-events:none;z-index:8;text-align:center;max-width:90vw}
+#speed{position:fixed;inset:-10%;pointer-events:none;z-index:3;opacity:0;background:repeating-conic-gradient(from 0deg,#fff0 0deg 2.2deg,#ffffff38 2.6deg,#fff0 3.2deg 5.5deg);-webkit-mask:radial-gradient(circle,#0000 28%,#000 75%);mask:radial-gradient(circle,#0000 28%,#000 75%);animation:spd .12s steps(2) infinite}
+@keyframes spd{50%{transform:rotate(1.7deg) scale(1.02)}}
+.vr #speed{display:none}
 #crash{position:fixed;inset:0;background:radial-gradient(#0000,#c00a);opacity:0;pointer-events:none;transition:opacity .2s;z-index:4}
 #help{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#000b;border-radius:14px;padding:10px 16px;font-size:14px;z-index:7;text-align:center;line-height:1.5;max-width:94vw;pointer-events:none;transition:opacity .6s}
 .st{position:fixed;bottom:22px;width:150px;height:150px;border-radius:50%;background:#ffffff18;border:2px solid #fff5;z-index:6;touch-action:none}
@@ -43,7 +46,7 @@ canvas{display:block}
 <div id="hud"><b id="spd">0</b> km/h &nbsp; <b id="alt">0</b> m<br><span id="mode">ŁATWY</span> <span id="pad"></span></div>
 <div id="btns"><button class="b" id="bCam">🎥</button><button class="b" id="bVR">👓 VR</button><button class="b" id="bMenu">☰ Menu</button></div>
 <canvas id="map" width="130" height="130"></canvas>
-<div id="crash"></div>
+<div id="crash"></div><div id="speed"></div>
 <div id="msg"></div>
 <div id="help"></div>
 <div class="st" id="stL"><span>góra/dół · obrót</span><i></i></div>
@@ -57,6 +60,8 @@ canvas{display:block}
   <div class="row"><button id="mCam">Kamera: FPV</button><button id="mVR">👓 Gogle VR</button></div>
   <h2>Jakość obrazu</h2>
   <div class="row" id="mQ"></div>
+  <h2>Prędkość drona</h2>
+  <div class="row" id="mSpd"></div>
   <div class="row"><button id="mInv">Odwróć przód/tył: NIE</button><button id="mOld">⬅ Stary symulator samolotu</button></div>
   <div class="row"><button id="mClose" class="on">▶ Lataj dalej</button></div>
   <div style="font-size:11px;opacity:.6">Zdjęcia lotnicze: © GUGiK, geoportal.gov.pl · Mapa: © OpenStreetMap contributors (ODbL), Overture Maps Foundation, AWS Terrain Tiles</div>
@@ -71,7 +76,8 @@ const LON0 = 18.64, LAT0 = 54.3725, KX = 111320 * Math.cos(LAT0 * Math.PI / 180)
 const geo = (lat, lon) => [(lon - LON0) * KX, -(lat - LAT0) * KZ];
 
 /* ---------- settings ---------- */
-const S = Object.assign({mode:0, cam:0, q:1, inv:false}, (() => { try { return JSON.parse(localStorage.fpvGdansk || '{}'); } catch (e) { return {}; } })());
+const SPEEDS = [1, 2, 3, 5];
+const S = Object.assign({mode:0, cam:0, q:1, inv:false, spd:2}, (() => { try { return JSON.parse(localStorage.fpvGdansk || '{}'); } catch (e) { return {}; } })());
 const save = () => { try { localStorage.fpvGdansk = JSON.stringify(S); } catch (e) {} };
 const MODES = [
   {n:'ŁATWY', d:'Dron sam trzyma wysokość. RT = turbo!', tilt:40, boost:64, up:12},
@@ -194,7 +200,7 @@ async function loadWorld() {
   const cs = new Uint8Array(buf, al(nb), nb);
   const st = new Int16Array(buf, al(ns * 2), ns);
   groundGrid = new Float32Array(G * G);
-  for (let i = 0; i < G * G; i++) { const h = Hq[i] / 10 - 10; groundGrid[i] = wm[i] ? -0.6 : Math.max(h, 0.8); }
+  for (let i = 0; i < G * G; i++) { const h = Hq[i] / 10 - 10; groundGrid[i] = wm[i] ? -1.6 : Math.max(h, 0.8); }
   const tex = await new Promise((ok, bad) => new THREE.TextureLoader().load('teren.jpg', ok, undefined, () => bad(new Error('Brak tekstury terenu'))));
   tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
   bakedMatT = new THREE.MeshBasicMaterial({map:tex, vertexColors:true});
@@ -232,7 +238,7 @@ async function loadWorld() {
     float d=length(cameraPosition-wp);float f=smoothstep(fn,ff,d);
     gl_FragColor=vec4(mix(c,fc,f),mix(.55+.4*fr,1.,f));}`});
   const water = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000), waterMat);
-  water.rotation.x = -Math.PI / 2; water.position.y = -0.3; water.renderOrder = 2; scene.add(water);
+  water.rotation.x = -Math.PI / 2; water.position.y = -0.7; water.renderOrder = 2; scene.add(water);
   // land around the map (sea lies north and north-east)
   const out = new THREE.Shape(); out.moveTo(-30000, -HALF); out.lineTo(HALF, -HALF); out.lineTo(HALF, -1800); out.lineTo(30000, -1800); out.lineTo(30000, 30000); out.lineTo(-30000, 30000); out.lineTo(-30000, -HALF);
   const hole = new THREE.Path(); hole.moveTo(-HALF + 8, -HALF + 8); hole.lineTo(-HALF + 8, HALF - 8); hole.lineTo(HALF - 8, HALF - 8); hole.lineTo(HALF - 8, -HALF + 8); hole.lineTo(-HALF + 8, -HALF + 8); out.holes.push(hole);
@@ -284,19 +290,19 @@ function dropPhoto(t) {
 }
 let photoT = 0;
 function updatePhotos(dt) {
-  photoT += dt; if (photoT < 0.25 || !TILES.length) return; photoT = 0;
-  const far = QUAL[S.q].far, maxLv = S.q === 0 ? 1 : 2, now = performance.now(), cx = camera.position.x, cz = camera.position.z;
+  photoT += dt; if (photoT < 0.15 || !TILES.length) return; photoT = 0;
+  const far = QUAL[S.q].far, maxLv = S.q === 0 ? 1 : 2, now = performance.now(), cx = camera.position.x + clamp(st.v.x * 2.5, -1500, 1500), cz = camera.position.z + clamp(st.v.z * 2.5, -1500, 1500);
   const cand = [];
   for (const t of TILES) {
     const d = Math.max(0, Math.hypot(t.cx - cx, t.cz - cz) - CW * 0.6);
-    let want = d < 450 ? 2 : d < 1600 ? 1 : d < far + 400 ? 0 : -1;
+    let want = d < 550 ? 2 : d < 2000 ? 1 : d < far + 400 ? 0 : -1;
     want = Math.min(want, maxLv);
     if (want < 0 && d > far + 2500 && t.lvl >= 0 && !t.busy) dropPhoto(t);
-    const down = t.lvl === 2 && d > 900;
+    const down = t.lvl === 2 && d > 1100;
     if ((want > t.lvl || down) && !t.busy && now > t.retry && t.fail < 6 && want >= 0) cand.push([d, t, down ? Math.max(want, 0) : want]);
   }
   cand.sort((a, b) => a[0] - b[0]);
-  for (const [d, t, lv] of cand) { if (photoBusy >= 4) break; loadPhoto(t, lv); }
+  for (const [d, t, lv] of cand) { if (photoBusy >= 6) break; loadPhoto(t, lv); }
 }
 
 /* ---------- buildings ---------- */
@@ -558,7 +564,7 @@ function readInput() {
       if (edge(3)) vr ? recenter() : toggleVR();
       if (edge(4)) teleport((place + PLACES.length - 1) % PLACES.length);
       if (edge(5)) teleport((place + 1) % PLACES.length);
-      if (edge(12)) camTilt(5); if (edge(13)) camTilt(-5);
+      if (edge(12)) camTilt(5); if (edge(13)) camTilt(-5); if (edge(15)) setSpeed(S.spd + 1); if (edge(14)) setSpeed(S.spd - 1);
       if (edge(9) || edge(8)) toggleMenu(true);
     }
     prevBtn = pressed;
@@ -570,7 +576,9 @@ function readInput() {
   if (S.inv) pitch = -pitch;
   inp.thr = clamp(thr, -1, 1); inp.yaw = expo(clamp(yaw, -1, 1), 0.3); inp.pitch = expo(clamp(pitch, -1, 1)); inp.roll = expo(clamp(roll, -1, 1)); inp.boost = clamp(boost, 0, 1);
 }
+function setSpeed(i) { S.spd = clamp(i, 0, SPEEDS.length - 1); save(); say('⚡ Prędkość x' + SPEEDS[S.spd], 1200); updMenu(); }
 function onKey(c) {
+  if (c === 'Equal' || c === 'NumpadAdd') setSpeed(S.spd + 1); if (c === 'Minus' || c === 'NumpadSubtract') setSpeed(S.spd - 1);
   lastInput = performance.now(); audioOn();
   if (c === 'KeyM' || c === 'Escape') toggleMenu(); if (c === 'KeyC') nextCam(); if (c === 'KeyR') respawnHere();
   if (c === 'Digit1') setMode(0); if (c === 'Digit2') setMode(1); if (c === 'Digit3') setMode(2);
@@ -643,6 +651,7 @@ function moveFocus(d) {
 function updMenu() {
   $('#mModes').innerHTML = ''; MODES.forEach((m, i) => { const b = document.createElement('button'); b.textContent = m.n; b.className = i === S.mode ? 'on' : ''; b.onclick = () => { setMode(i); toggleMenu(false); }; $('#mModes').append(b); });
   $('#mPlaces').innerHTML = ''; PLACES.forEach((p, i) => { const b = document.createElement('button'); b.textContent = p.n; b.onclick = () => { teleport(i); toggleMenu(false); }; $('#mPlaces').append(b); });
+  $('#mSpd').innerHTML = ''; SPEEDS.forEach((v, i) => { const b = document.createElement('button'); b.textContent = 'x' + v + (v === 5 ? ' 🔥' : ''); b.className = i === S.spd ? 'on' : ''; b.onclick = () => setSpeed(i); $('#mSpd').append(b); });
   $('#mQ').innerHTML = ''; QUAL.forEach((q, i) => { const b = document.createElement('button'); b.textContent = q.n; b.className = i === S.q ? 'on' : ''; b.onclick = () => { S.q = i; save(); applyQuality(); updMenu(); }; $('#mQ').append(b); });
   $('#mCam').textContent = 'Kamera: ' + CAMS[S.cam]; $('#mVR').textContent = vr ? '👓 Wyłącz gogle' : '👓 Gogle VR';
   $('#mInv').textContent = 'Odwróć przód/tył: ' + (S.inv ? 'TAK' : 'NIE');
@@ -656,7 +665,7 @@ renderer.domElement.addEventListener('pointerdown', () => { audioOn(); if (vr) r
 function showHelp() {
   const h = $('#help');
   h.innerHTML = pollPad()
-    ? '🎮 <b>Lewa gałka</b>: w górę/w dół + obrót &nbsp; <b>Prawa gałka</b>: lot przód/tył/boki<br><b>RT</b> turbo · <b>A</b> wyprostuj · <b>B</b> kamera · <b>X</b> tryb · <b>Y</b> gogle · <b>LB/RB</b> inne miejsce · <b>Start</b> menu'
+    ? '🎮 <b>Lewa gałka</b>: w górę/w dół + obrót &nbsp; <b>Prawa gałka</b>: lot przód/tył/boki<br><b>RT</b> turbo · <b>◀ ▶</b> prędkość · <b>A</b> wyprostuj · <b>B</b> kamera · <b>X</b> tryb · <b>Y</b> gogle · <b>LB/RB</b> inne miejsce · <b>Start</b> menu'
     : '👆 <b>Lewy krąg</b>: w górę/w dół + obrót &nbsp; <b>Prawy krąg</b>: lot przód/tył/boki<br>Masz pad Xbox? Połącz go przez Bluetooth i naciśnij dowolny przycisk.';
   h.style.opacity = 1; clearTimeout(h._t); h._t = setTimeout(() => h.style.opacity = 0, 12000);
 }
@@ -698,7 +707,7 @@ function step(dt) {
     st.q.setFromEuler(new E(st.pitch, st.yaw, st.roll, 'YXZ'));
     up.set(0, 1, 0).applyQuaternion(st.q);
     if (S.mode === 0) {
-      const vt = inp.thr * (inp.thr > 0 ? 25 : 18);
+      const vt = inp.thr * (inp.thr > 0 ? 25 : 18) * Math.min(SPEEDS[S.spd], 3);
       T = (GRAV + 3 * (vt - st.v.y)) / Math.max(up.y, 0.4);
     } else T = GRAV * (1 + inp.thr * 1.6) / Math.max(up.y, 0.3);
     T = clamp(T, 0, GRAV * 6);
@@ -712,21 +721,26 @@ function step(dt) {
   st.thrust = T / GRAV;
   const sp = st.v.length();
   tmpV.copy(up).multiplyScalar(T);
-  if (S.mode < 2) { tmpV.x *= 2.2; tmpV.z *= 2.2; }   // arcade speed gain
+  const SM = SPEEDS[S.spd];
+  if (S.mode < 2) { tmpV.x *= 2.2 * SM; tmpV.z *= 2.2 * SM; }   // arcade speed gain
+  else { tmpV.x *= SM; tmpV.z *= SM; }
   tmpV.y -= GRAV;
-  tmpV.addScaledVector(st.v, -0.05 - 0.0009 * sp);
+  tmpV.addScaledVector(st.v, -(0.05 + 0.0009 * sp) / SM);
   st.v.addScaledVector(tmpV, dt);
   st.p.addScaledVector(st.v, dt);
   // map bounds
   const L = HALF - 150;
   if (Math.abs(st.p.x) > L || Math.abs(st.p.z) > L) {
-    if (Math.abs(st.p.x) > L) { st.v.x -= Math.sign(st.p.x) * 30 * dt; st.p.x = clamp(st.p.x, -L - 50, L + 50); }
-    if (Math.abs(st.p.z) > L) { st.v.z -= Math.sign(st.p.z) * 30 * dt; st.p.z = clamp(st.p.z, -L - 50, L + 50); }
-    if (!st.edge) { say('⛔ Koniec mapy – zawracaj', 1500); st.edge = 1; }
-  } else st.edge = 0;
+    // fly off one edge, come back in on the opposite side
+    if (Math.abs(st.p.x) > L) st.p.x = -Math.sign(st.p.x) * (L - 20);
+    if (Math.abs(st.p.z) > L) st.p.z = -Math.sign(st.p.z) * (L - 20);
+    const gy = groundAt(st.p.x, st.p.z) + 30; if (st.p.y < gy) st.p.y = gy;
+    for (let i = 0; i < 40 && hitBuilding(st.p.x, st.p.y, st.p.z, 3) >= 0; i++) st.p.y += 10;
+    st.safe = []; chaseInit = false; say('🔄 Druga strona miasta', 1000);
+  }
   if (st.p.y > 1200) { st.p.y = 1200; st.v.y = Math.min(st.v.y, 0); }
   // ground
-  const g = groundAt(st.p.x, st.p.z), floor = Math.max(g, -0.3) + 0.25;
+  const g = groundAt(st.p.x, st.p.z), floor = Math.max(g, -0.7) + 0.25;
   if (st.p.y < floor) {
     const hard = st.v.y < -14 || sp > 30;
     if (hard) return crash(g < 0 ? '💦 Plusk! Wpadłeś do wody' : '💥 Uderzenie w ziemię');
@@ -810,13 +824,16 @@ function loop(now) {
   let dt = Math.min((now - last) / 1000, 0.1); last = now;
   if (!menuOpen) {
     readInput();
-    acc += dt; const h = 1 / 120; let n = 0;
-    while (acc >= h && n < 20) { step(h); acc -= h; n++; }
+    acc += dt; const h = Math.min(1 / 120, 1.2 / Math.max(st.v.length(), 1)); let n = 0;
+    while (acc >= h && n < 90) { step(h); acc -= h; n++; }
+    if (n >= 90) acc = 0;
   } else readInput();
   updateCamera(dt);
+  { const n = clamp((camera.position.y - Math.max(groundAt(camera.position.x, camera.position.z), 0)) * 0.04, 0.1, 6); if (Math.abs(camera.near - n) > 0.05) { camera.near = n; camera.updateProjectionMatrix(); } }
   updatePhotos(dt);
   skyMat.uniforms.t.value = now / 1000; if (waterMat) waterMat.uniforms.t.value = now / 1000;
-  if (!vr) { const f = 95 + Math.min(st.v.length() / 160, 1) * 18; if (Math.abs(camera.fov - f) > 0.3) { camera.fov += (f - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); } }
+  { const v = st.v.length(), o = clamp((v - 70) / 250, 0, 0.85); const el = $('#speed'); if (Math.abs((el._o || 0) - o) > 0.02) { el.style.opacity = o; el._o = o; } }
+  if (!vr) { const f = 95 + Math.min(st.v.length() / 300, 1) * 22; if (Math.abs(camera.fov - f) > 0.3) { camera.fov += (f - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); } }
   render();
   hudT += dt;
   if (hudT > 0.1) {
