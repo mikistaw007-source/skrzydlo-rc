@@ -98,6 +98,9 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
   </div>
   <div id="roomBox" style="margin-top:8px">
     <div class="seg"><button class="btn" id="scanRoom" style="flex:1">Skanuj pokój telefonem</button></div>
+    <div class="row" style="border:0"><span><b>Tablet:</b> odbierz skan z telefonu</span><button class="btn alt" id="recvBtn">Odbierz</button></div>
+    <div id="recvCode" class="note" style="display:none;font-size:15px"></div>
+    <div class="row" style="border:0"><span><b>Telefon:</b> kod z tabletu</span><input id="sendCode" inputmode="numeric" maxlength="5" placeholder="12345" style="width:6em;padding:10px;border:2px solid var(--line);border-radius:10px"><button class="btn" id="sendBtn">Wyślij</button></div>
     <p class="note" id="roomInfo">Telefon z czujnikiem głębi ARCore zamienia pokój w model 3D z klocków. Potem latasz w nim na ekranie, w 360 albo w goglach, a ściany i meble są przeszkodami.</p>
   </div>
   <div id="scanBox" style="margin-top:8px">
@@ -681,7 +684,7 @@ async function startScan() {
   await renderer.xr.setSession(arSession);
   sky.visible = panoMesh.visible = false; world.visible = false; scene.fog = null; roomGroup.visible = true;
   scan.cells.clear(); scan.list = []; scan.origin = null; scan.err = ''; voxMesh.count = 0; voxMat.transparent = true; voxMat.opacity = 0.6; voxMat.needsUpdate = true;
-  $('#arMsg').textContent = 'Chodź powoli po pokoju i celuj telefonem w podłogę, ściany, meble i sufit.';
+  $('#arMsg').textContent = 'Chodź powoli po pokoju i celuj telefonem w podłogę, ściany, meble i sufit. Potem Zapisz skan i wyślij go na tablet.';
   arSession.addEventListener('end', () => endAR(true));
 }
 $('#scanRoom').onclick = startScan;
@@ -690,6 +693,54 @@ $('#scanSave').onclick = () => {
   if (!arr) { $('#arMsg').textContent = 'Za mało punktów. Skanuj dalej, powoli, z odległości 0,5 do 3 m.'; return; }
   dbPut(arr.buffer, 'room'); room.pendingArr = arr; S.scene = 'room'; save(); endAR();
 };
+
+/* ---------- phone -> tablet transfer (WebRTC via PeerJS) ---------- */
+let peer = null;
+function loadPeer() {
+  return new Promise((ok, no) => {
+    if (window.Peer) return ok();
+    const sc = document.createElement('script'); sc.src = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
+    sc.onload = ok; sc.onerror = () => no(new Error('brak internetu lub blokada')); document.head.appendChild(sc);
+  });
+}
+const PFX = 'skrzydlo-rc-v1-';
+async function receiveRoom() {
+  const out = $('#recvCode'); out.style.display = '';
+  out.textContent = 'Łączę…';
+  try { await loadPeer(); } catch (e) { out.textContent = 'Nie da się połączyć: ' + e.message; return; }
+  if (peer) peer.destroy();
+  const code = String(Math.floor(10000 + Math.random() * 90000));
+  peer = new Peer(PFX + code);
+  peer.on('open', () => { out.innerHTML = `Wpisz na telefonie kod: <b style="font-size:30px;letter-spacing:3px;color:var(--ink)">${code}</b><br>Czekam na skan…`; });
+  peer.on('error', e => { out.textContent = 'Błąd połączenia: ' + e.type + '. Kliknij Odbierz jeszcze raz.'; });
+  peer.on('connection', c => {
+    c.on('data', d => {
+      try {
+        const buf = d instanceof ArrayBuffer ? d : d.buffer ? d.buffer.slice(d.byteOffset, d.byteOffset + d.byteLength) : null;
+        const arr = new Int16Array(buf); if (arr.length < 30) throw 0;
+        loadRoom(arr); dbPut(arr.buffer.slice(0), 'room'); S.scene = 'room'; save(); applyScene(); resetPlane(); syncUI();
+        out.textContent = 'Odebrano pokój z telefonu. Możesz lecieć!'; c.send('ok'); buzz(200);
+      } catch (e) { out.textContent = 'Odebrane dane są uszkodzone. Wyślij jeszcze raz.'; }
+    });
+  });
+}
+async function sendRoom() {
+  const code = $('#sendCode').value.replace(/\D/g, ''), info = $('#roomInfo');
+  if (code.length !== 5) { info.textContent = 'Wpisz 5 cyfr z ekranu tabletu.'; return; }
+  if (!room.ready) { info.textContent = 'Najpierw zeskanuj pokój i kliknij Zapisz skan.'; return; }
+  info.textContent = 'Łączę z tabletem…';
+  try { await loadPeer(); } catch (e) { info.textContent = 'Nie da się połączyć: ' + e.message; return; }
+  if (peer) peer.destroy();
+  peer = new Peer();
+  peer.on('error', e => { info.textContent = e.type === 'peer-unavailable' ? 'Nie widzę tabletu z tym kodem. Sprawdź kod i czy tablet czeka.' : 'Błąd połączenia: ' + e.type; });
+  peer.on('open', () => {
+    const c = peer.connect(PFX + code, {reliable:true});
+    c.on('open', () => { c.send(packRoom().buffer); info.textContent = 'Wysyłam…'; });
+    c.on('data', d => { if (d === 'ok') info.textContent = 'Wysłane! Pokój jest już na tablecie.'; });
+  });
+}
+function packRoom() { return new Int16Array([...room.occ].flatMap(k => k.split(',').map(Number))); }
+$('#recvBtn').onclick = receiveRoom; $('#sendBtn').onclick = sendRoom;
 
 /* ---------- AR (WebXR + hit test) ---------- */
 let arSession = null, hitSrc = null, placed = false;
@@ -748,7 +799,7 @@ async function startAR() {
 }
 function endAR(fromEvent) {
   if (!fromEvent && arSession) { arSession.end(); return; }
-  if (room.pendingArr) { loadRoom(room.pendingArr); room.pendingArr = null; } else if (room.ready) loadRoom(new Int16Array([...room.occ].flatMap(k => k.split(',').map(Number))));
+  if (room.pendingArr) { loadRoom(room.pendingArr); room.pendingArr = null; } else if (room.ready) loadRoom(packRoom());
   else voxMesh.count = 0;
   $('#scanSave').style.display = 'none'; $('#arExit').textContent = 'Zakończ AR';
   arSession = null; hitSrc = null; renderer.xr.enabled = false; ring.visible = false; walls = []; world.position.set(0, 0, 0); world.rotation.set(0, 0, 0); world.visible = true;
