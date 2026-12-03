@@ -71,7 +71,7 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
 <div id="hud" class="hide"></div>
 <button id="mbtn" style="display:none">Menu</button>
 <div class="stick" id="stL"><i></i></div><div class="stick" id="stR"><i></i></div>
-<div id="arui"><button class="btn" id="arExit">Zakończ AR</button><div class="h" id="arHud" style="top:16px;bottom:auto;color:#fff"></div><div class="msg" id="arMsg">Celuj telefonem w podłogę lub stół, potem dotknij, aby postawić lotnisko</div></div>
+<div id="arui"><button class="btn" id="arExit">Zakończ AR</button><button class="btn" id="scanSave" style="right:auto;left:16px;background:#ff5a1f;display:none">Zapisz skan</button><div class="h" id="arHud" style="top:16px;bottom:auto;color:#fff"></div><div class="msg" id="arMsg">Celuj telefonem w podłogę lub stół, potem dotknij, aby postawić lotnisko</div></div>
 
 <div id="menu">
 <div class="panel">
@@ -94,6 +94,11 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
   <div class="seg" id="scenes">
     <button class="opt" data-scene="field">Lotnisko</button>
     <button class="opt" data-scene="scan">Mój skan 360</button>
+    <button class="opt" data-scene="room">Mój pokój 3D</button>
+  </div>
+  <div id="roomBox" style="margin-top:8px">
+    <div class="seg"><button class="btn" id="scanRoom" style="flex:1">Skanuj pokój telefonem</button></div>
+    <p class="note" id="roomInfo">Telefon z czujnikiem głębi ARCore zamienia pokój w model 3D z klocków. Potem latasz w nim na ekranie, w 360 albo w goglach, a ściany i meble są przeszkodami.</p>
   </div>
   <div id="scanBox" style="margin-top:8px">
     <div class="seg"><label class="btn alt" style="flex:1;text-align:center">Wczytaj panoramę 360<input type="file" id="pano" accept="image/*" hidden></label></div>
@@ -267,13 +272,16 @@ function setPanoFromBlob(blob, store) {
   img.src = url;
 }
 function db(cb) { try { const r = indexedDB.open('rcSim', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => cb(r.result); } catch (e) {} }
-const dbPut = b => db(d => { try { d.transaction('k', 'readwrite').objectStore('k').put(b, 'pano'); } catch (e) {} });
+const dbPut = (b, k = 'pano') => db(d => { try { d.transaction('k', 'readwrite').objectStore('k').put(b, k); } catch (e) {} });
+const dbGet = (k, cb) => db(d => { try { const g = d.transaction('k').objectStore('k').get(k); g.onsuccess = () => g.result && cb(g.result); } catch (e) {} });
 db(d => { try { const g = d.transaction('k').objectStore('k').get('pano'); g.onsuccess = () => g.result && setPanoFromBlob(g.result, false); } catch (e) {} });
 
 function applyScene() {
-  const scan = S.scene === 'scan' && panoTex;
-  panoMesh.visible = !!scan; sky.visible = !scan;
-  ground.visible = runway.visible = scenery.visible = sock.visible = !scan;
+  const scan = S.scene === 'scan' && panoTex, rm = S.scene === 'room' && room.ready;
+  panoMesh.visible = !!scan; sky.visible = !scan && !rm; roomGroup.visible = rm;
+  ground.visible = runway.visible = scenery.visible = sock.visible = !scan && !rm;
+  renderer.setClearColor(rm ? 0x1c2328 : SKY, 1); setPhys(rm);
+  if (rm) { shadowCatcher.visible = false; scene.fog = null; return; }
   shadowCatcher.visible = !!scan;
   scene.fog = scan ? null : new THREE.Fog(0xcfe3ee, 400, 2600);
   panoMesh.rotation.y = S.panoRot * Math.PI / 180;
@@ -291,6 +299,7 @@ function resetPlane() {
   st.pos.set(RWY.x - RWY.len / 2 + 12, P.gear, RWY.z); st.vel.set(0, 0, 0); st.w.set(0, 0, 0);
   st.q.setFromEuler(new E(0, -Math.PI / 2, 0, 'YXZ')); st.h = -Math.PI / 2; st.phi = 0; st.th = 0; st.v = 0; st.thr = 0; st.crashed = 0; inp.thrLevel = 0; st.ground = true;
   if (S.scene === 'scan' && panoTex) st.pos.set(-10, P.gear, -22);
+  if (S.scene === 'room' && room.ready && mode !== 'ar') { st.pos.copy(room.spawn).setY(P.gear); st.h = room.spawnH; st.q.setFromEuler(new E(0, st.h, 0, 'YXZ')); }
   if (mode === 'ar') st.pos.set(-0.5, P.gear, 0);
   say('');
 }
@@ -539,7 +548,7 @@ async function start() {
 }
 let wake = null;
 function toggleMenu() {
-  if (mode === 'ar') return endAR();
+  if (mode === 'ar' || mode === 'scan3d') return endAR();
   if (menuOpen) { start(); return; }
   menuOpen = true; $('#menu').classList.remove('hide'); $('#hud').classList.add('hide'); $('#mbtn').style.display = 'none';
   sticksOn = false; $('#stL').style.display = $('#stR').style.display = 'none'; $('#vrline').style.display = 'none';
@@ -561,6 +570,7 @@ function syncUI() {
   $$('[data-cam]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cam === S.cam));
   $('#arBox').style.display = S.mode === 'ar' ? '' : 'none';
   $('#scanBox').style.display = S.scene === 'scan' ? '' : 'none';
+  $('#roomBox').style.display = S.scene === 'room' ? '' : 'none';
   for (const [id, fmt] of Object.entries({wind:v => v + ' m/s', rates:v => Math.round(v * 100) + '%', ipd:v => Math.round(v * 1000) + ' mm', vfov:v => v + '°', lens:v => Math.round(v * 100), panoRot:v => v + '°', eyeH:v => v + ' m', room:v => v + ' m'})) {
     $('#' + id).value = S[id]; $('#' + id + 'O').textContent = fmt(S[id]);
   }
@@ -572,7 +582,7 @@ function syncUI() {
   $('#keys').innerHTML = keyRows.concat([['Od nowa', 'A albo R'], ['Kamera', 'B albo C'], ['Trener', 'X albo T'], ['Wyśrodkuj widok', 'Y'], ['Menu', 'Start albo Esc'], ['Klawiatura', 'W/S gaz, strzałki, A/D']]).map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
 }
 $$('[data-mode]').forEach(b => b.onclick = () => { S.mode = b.dataset.mode; syncUI(); save(); });
-$$('[data-scene]').forEach(b => b.onclick = () => { S.scene = b.dataset.scene; applyScene(); syncUI(); save(); if (S.scene === 'scan' && !panoTex) $('#pano').click(); });
+$$('[data-scene]').forEach(b => b.onclick = () => { S.scene = b.dataset.scene; applyScene(); resetPlane(); syncUI(); save(); if (S.scene === 'scan' && !panoTex) $('#pano').click(); });
 $$('[data-cam]').forEach(b => b.onclick = () => { S.cam = b.dataset.cam; syncUI(); save(); });
 ['wind', 'rates', 'ipd', 'vfov', 'lens', 'panoRot', 'eyeH', 'room'].forEach(id => $('#' + id).oninput = e => { S[id] = +e.target.value; applyScene(); syncUI(); save(); });
 ['trainer', 'inv', 'snd'].forEach(id => $('#' + id).onchange = e => { S[id] = e.target.checked; save(); });
@@ -580,6 +590,100 @@ $('#ctrl').onchange = e => { S.ctrl = e.target.value; syncUI(); save(); };
 $('#pano').onchange = e => { const f = e.target.files[0]; if (f) setPanoFromBlob(f, true); };
 $('#bars').innerHTML = ['LX', 'LY', 'RX', 'RY'].map(n => `<div><div class="bar"><u></u></div><small>${n}</small></div>`).join('');
 addEventListener('gamepadconnected', e => { say('Pad: ' + e.gamepad.id.slice(0, 40), 2000); });
+
+/* ---------- 3D room scan (WebXR depth sensing) ---------- */
+const VOX = 0.08, MAXV = 40000;
+const roomGroup = new THREE.Group(); roomGroup.visible = false; scene.add(roomGroup);
+const voxMat = new THREE.MeshLambertMaterial({color:0xffffff, transparent:true, opacity:1});
+const voxMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(VOX * 0.94, VOX * 0.94, VOX * 0.94), voxMat, MAXV);
+voxMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MAXV * 3), 3); voxMesh.count = 0; voxMesh.frustumCulled = false; voxMesh.castShadow = voxMesh.receiveShadow = true; roomGroup.add(voxMesh);
+const room = {ready:false, occ:new Set(), spawn:new V3(), spawnH:0, min:new V3(), max:new V3()};
+const scan = {cells:new Map(), list:[], origin:null, frames:0};
+const vkey = (i, j, k) => i + ',' + j + ',' + k;
+const _m = new THREE.Matrix4(), _c = new THREE.Color();
+function setVox(n, i, j, k, floorJ) {
+  _m.makeTranslation((i + 0.5) * VOX, (j + 0.5) * VOX, (k + 0.5) * VOX); voxMesh.setMatrixAt(n, _m);
+  const h = (j - floorJ) * VOX;
+  _c.setHSL(h < 0.1 ? 0.08 : 0.58 - Math.min(h, 2.4) * 0.2, h < 0.1 ? 0.25 : 0.45, h < 0.1 ? 0.42 : 0.5 + Math.min(h, 2.4) * 0.08); voxMesh.setColorAt(n, _c);
+}
+const invP = new THREE.Matrix4(), vmat = new THREE.Matrix4(), pv = new V3();
+function sampleDepth(frame) {
+  const ref = renderer.xr.getReferenceSpace(), pose = frame.getViewerPose(ref); if (!pose) return;
+  if (!scan.origin) scan.origin = new V3().setFromMatrixPosition(vmat.fromArray(pose.transform.matrix));
+  for (const view of pose.views) {
+    let di = null; try { di = frame.getDepthInformation(view); } catch (e) { scan.err = e.message; return; }
+    if (!di) continue;
+    invP.fromArray(view.projectionMatrix).invert(); vmat.fromArray(view.transform.matrix);
+    for (let y = 0.04; y < 0.97; y += 1 / 22) for (let x = 0.04; x < 0.97; x += 1 / 30) {
+      const d = di.getDepthInMeters(x, y); if (!(d > 0.25 && d < 4.5)) continue;
+      pv.set(x * 2 - 1, (1 - y) * 2 - 1, 0.5).applyMatrix4(invP); pv.multiplyScalar(-d / pv.z).applyMatrix4(vmat);
+      const i = Math.floor(pv.x / VOX), j = Math.floor(pv.y / VOX), k = Math.floor(pv.z / VOX), key = vkey(i, j, k);
+      const c = (scan.cells.get(key) || 0) + 1; scan.cells.set(key, c);
+      if (c === 3 && scan.list.length < MAXV) { setVox(scan.list.length, i, j, k, Math.floor((scan.origin.y - 1.4) / VOX)); scan.list.push([i, j, k]); voxMesh.count = scan.list.length; voxMesh.instanceMatrix.needsUpdate = true; voxMesh.instanceColor && (voxMesh.instanceColor.needsUpdate = true); }
+    }
+  }
+}
+// normalise a scan: floor at y=0, scan start point at x=z=0, stored as Int16 triples
+function packScan() {
+  const L = scan.list; if (L.length < 200) return null;
+  const hist = new Map(); for (const v of L) hist.set(v[1], (hist.get(v[1]) || 0) + 1);
+  const js = [...hist.keys()].sort((a, b) => a - b), need = Math.max(15, L.length * 0.03);
+  let fj = js.find(j => hist.get(j) >= need); if (fj === undefined) fj = js[0];
+  const oi = Math.floor(scan.origin.x / VOX), ok = Math.floor(scan.origin.z / VOX);
+  const out = new Int16Array(L.length * 3); let n = 0;
+  for (const v of L) { if (v[1] < fj) continue; out[n++] = v[0] - oi; out[n++] = v[1] - fj; out[n++] = v[2] - ok; }
+  return out.slice(0, n);
+}
+function loadRoom(arr) {
+  room.occ.clear(); room.min.set(1e9, 1e9, 1e9); room.max.set(-1e9, -1e9, -1e9);
+  const n = Math.min(arr.length / 3, MAXV);
+  for (let t = 0; t < n; t++) {
+    const i = arr[t * 3], j = arr[t * 3 + 1], k = arr[t * 3 + 2];
+    setVox(t, i, j, k, 0); room.occ.add(vkey(i, j, k));
+    room.min.min(new V3(i, j, k)); room.max.max(new V3(i + 1, j + 1, k + 1));
+  }
+  room.min.multiplyScalar(VOX); room.max.multiplyScalar(VOX);
+  voxMesh.count = n; voxMesh.instanceMatrix.needsUpdate = true; if (voxMesh.instanceColor) voxMesh.instanceColor.needsUpdate = true;
+  voxMat.opacity = 1; voxMat.transparent = false; voxMat.needsUpdate = true;
+  // spawn: pick the direction from the scan point with the most free space at plane height
+  let best = -1;
+  for (let a = 0; a < 24; a++) {
+    const ang = a / 24 * Math.PI * 2, dx = Math.sin(ang), dz = Math.cos(ang); let free = 0;
+    for (let r = 0.5; r < 6; r += VOX) { if (blocked(dx * r, 0.25, dz * r) || blocked(dx * r, 0.6, dz * r)) break; free = r; }
+    if (free > best) { best = free; room.spawn.set(dx * 0.6, 0, dz * 0.6); room.spawnH = Math.atan2(-dx, -dz); }
+  }
+  room.ready = true;
+  $('#roomInfo').textContent = `Pokój wczytany: ${n} klocków, ${((room.max.x - room.min.x)).toFixed(1)} × ${((room.max.z - room.min.z)).toFixed(1)} m, wysokość ${room.max.y.toFixed(1)} m. Możesz zeskanować go jeszcze raz.`;
+}
+function blocked(x, y, z) { return room.occ.has(vkey(Math.floor(x / VOX), Math.floor(y / VOX), Math.floor(z / VOX))); }
+function roomCollide() {
+  if (st.crashed || !room.ready || S.scene !== 'room' || mode === 'ar') return;
+  const p = st.pos, f = new V3(0, 0, -0.12).applyQuaternion(st.q).add(p);
+  if (p.y > 0.12 && (blocked(p.x, p.y, p.z) || blocked(f.x, f.y, f.z))) return crash(0, 'Uderzenie!');
+  if (p.x < room.min.x - 0.3 || p.x > room.max.x + 0.3 || p.z < room.min.z - 0.3 || p.z > room.max.z + 0.3 || p.y > room.max.y + 0.2) crash(0, 'Poza pokojem!');
+}
+dbGet('room', a => { loadRoom(new Int16Array(a)); applyScene(); resetPlane(); });
+
+async function startScan() {
+  if (!navigator.xr) { $('#roomInfo').textContent = window.self !== window.top ? 'Tu skaner jest zablokowany. Otwórz grę z linku github.io w Chrome na Androidzie.' : 'Ta przeglądarka nie obsługuje WebXR. Użyj Chrome na Androidzie.'; return; }
+  try {
+    arSession = await navigator.xr.requestSession('immersive-ar', {requiredFeatures:['depth-sensing'], optionalFeatures:['dom-overlay'], domOverlay:{root:$('#arui')},
+      depthSensing:{usagePreference:['cpu-optimized'], dataFormatPreference:['luminance-alpha', 'float32']}});
+  } catch (e) { $('#roomInfo').textContent = 'Nie da się uruchomić skanera: ten telefon albo przeglądarka nie udostępnia czujnika głębi ARCore (Depth API). Szczegóły: ' + e.message; return; }
+  mode = 'scan3d'; menuOpen = false; $('#menu').classList.add('hide'); $('#arui').style.display = 'block'; $('#scanSave').style.display = ''; $('#arExit').textContent = 'Anuluj';
+  renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.setClearColor(0x000000, 0);
+  await renderer.xr.setSession(arSession);
+  sky.visible = panoMesh.visible = false; world.visible = false; scene.fog = null; roomGroup.visible = true;
+  scan.cells.clear(); scan.list = []; scan.origin = null; scan.err = ''; voxMesh.count = 0; voxMat.transparent = true; voxMat.opacity = 0.6; voxMat.needsUpdate = true;
+  $('#arMsg').textContent = 'Chodź powoli po pokoju i celuj telefonem w podłogę, ściany, meble i sufit.';
+  arSession.addEventListener('end', () => endAR(true));
+}
+$('#scanRoom').onclick = startScan;
+$('#scanSave').onclick = () => {
+  const arr = packScan();
+  if (!arr) { $('#arMsg').textContent = 'Za mało punktów. Skanuj dalej, powoli, z odległości 0,5 do 3 m.'; return; }
+  dbPut(arr.buffer, 'room'); room.pendingArr = arr; S.scene = 'room'; save(); endAR();
+};
 
 /* ---------- AR (WebXR + hit test) ---------- */
 let arSession = null, hitSrc = null, placed = false;
@@ -623,7 +727,7 @@ async function startAR() {
   renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local'); renderer.setClearColor(0x000000, 0);
   await renderer.xr.setSession(arSession);
   sky.visible = panoMesh.visible = ground.visible = runway.visible = scenery.visible = sock.visible = false; shadowCatcher.visible = true; scene.fog = null;
-  arPad.visible = true; world.visible = false; setPhys(true); placed = false; walls = []; ring.visible = true;
+  arPad.visible = true; world.visible = false; roomGroup.visible = false; setPhys(true); placed = false; walls = []; ring.visible = true;
   const vs = await arSession.requestReferenceSpace('viewer'); hitSrc = await arSession.requestHitTestSource({space:vs});
   arSession.addEventListener('select', () => {
     if (!reticle.visible) return;
@@ -638,9 +742,12 @@ async function startAR() {
 }
 function endAR(fromEvent) {
   if (!fromEvent && arSession) { arSession.end(); return; }
-  arSession = null; hitSrc = null; renderer.xr.enabled = false; setPhys(false); ring.visible = false; walls = []; world.position.set(0, 0, 0); world.rotation.set(0, 0, 0); world.visible = true;
+  if (room.pendingArr) { loadRoom(room.pendingArr); room.pendingArr = null; } else if (room.ready) loadRoom(new Int16Array([...room.occ].flatMap(k => k.split(',').map(Number))));
+  else voxMesh.count = 0;
+  $('#scanSave').style.display = 'none'; $('#arExit').textContent = 'Zakończ AR';
+  arSession = null; hitSrc = null; renderer.xr.enabled = false; ring.visible = false; walls = []; world.position.set(0, 0, 0); world.rotation.set(0, 0, 0); world.visible = true;
   arPad.visible = false; reticle.visible = false; $('#arui').style.display = 'none'; renderer.setClearColor(SKY, 1);
-  mode = 'menu'; applyScene(); resetPlane(); menuOpen = true; $('#menu').classList.remove('hide'); $('#hud').classList.add('hide'); mode = 'menu'; resize();
+  mode = 'menu'; applyScene(); resetPlane(); syncUI(); menuOpen = true; $('#menu').classList.remove('hide'); $('#hud').classList.add('hide'); mode = 'menu'; resize();
 }
 $('#arExit').onclick = () => endAR();
 
@@ -648,12 +755,12 @@ $('#arExit').onclick = () => endAR();
 let last = performance.now(), acc = 0, orbit = 0;
 const camPos = new V3(), camQ = new Q(), tq = new Q(), hq = new Q(), m4 = new THREE.Matrix4();
 function updateCamera(dt) {
-  const pp = st.pos, pilot = PILOT.clone().setY(S.scene === 'scan' && panoTex ? S.eyeH : 1.7);
+  const pp = st.pos, pilot = PILOT.clone().setY((S.scene === 'scan' && panoTex) || (S.scene === 'room' && room.ready) ? S.eyeH : 1.7), ks = P.indoor ? 0.3 : 1;
   const immersive = mode === 'vr' || mode === '360';
   camera.fov = mode === 'vr' ? S.vfov : 70;
   if (mode === 'menu') {
     orbit += dt * 0.12; camera.fov = 45;
-    camera.position.set(pp.x + Math.cos(orbit) * 4.5, 1.4, pp.z + Math.sin(orbit) * 4.5); camera.lookAt(pp.x - 0.8, 0.2, pp.z);
+    camera.position.set(pp.x + Math.cos(orbit) * 4.5 * ks, 1.4 * ks + 0.1, pp.z + Math.sin(orbit) * 4.5 * ks); camera.lookAt(pp.x - 0.8 * ks, 0.2 * ks, pp.z);
     return;
   }
   if (S.cam === 'pilot') {
@@ -668,19 +775,19 @@ function updateCamera(dt) {
     }
   } else if (S.cam === 'chase') {
     const e = tmp.e.setFromQuaternion(st.q, 'YXZ'), yawQ = new Q().setFromAxisAngle(new V3(0, 1, 0), e.y);
-    const want = new V3(0, 0.9, 3.4).applyQuaternion(yawQ).add(pp); want.y = Math.max(want.y, 0.3);
+    const want = new V3(0, 0.9 * ks, 3.4 * ks).applyQuaternion(yawQ).add(pp); want.y = Math.max(want.y, 0.3 * ks);
     camPos.lerp(want, Math.min(1, dt * 4)); camera.position.copy(camPos);
     if (immersive) { headQ(hq); camera.quaternion.copy(yawQ).multiply(hq); }
     else { m4.lookAt(camPos, pp, new V3(0, 1, 0)); camera.quaternion.setFromRotationMatrix(m4); }
   } else {
-    camera.position.copy(new V3(0, 0.12, -0.2).applyQuaternion(st.q).add(pp));
+    camera.position.copy(new V3(0, 0.12 * ks, -0.2 * ks).applyQuaternion(st.q).add(pp));
     camera.quaternion.copy(st.q); if (immersive) camera.quaternion.multiply(headQ(hq));
   }
-  camera.near = S.cam === 'fpv' ? 0.03 : 0.1;
+  camera.near = S.cam === 'fpv' ? 0.02 : P.indoor ? 0.03 : 0.1;
 }
 function hudText() {
-  const alt = Math.max(0, st.pos.y - P.gear), d = Math.hypot(st.pos.x, st.pos.z), v = st.vel.length(), ind = mode === 'ar';
-  if (ind) return `<span>${(v * 3.6).toFixed(1)} km/h</span><span>wys. ${alt.toFixed(1)} m</span><span>gaz ${Math.round(st.thr * 100)}%</span><span>${d.toFixed(1)} m od lądowiska</span>`;
+  const alt = Math.max(0, st.pos.y - P.gear), d = Math.hypot(st.pos.x, st.pos.z), v = st.vel.length(), ind = P.indoor;
+  if (ind) return `<span>${(v * 3.6).toFixed(1)} km/h</span><span>wys. ${alt.toFixed(1)} m</span><span>gaz ${Math.round(st.thr * 100)}%</span><span>${d.toFixed(1)} m od ${mode === 'ar' ? 'lądowiska' : 'Ciebie'}</span>`;
   const warn = d > 500 ? ' · Daleko!' : (st.alpha > P.aStall && !st.ground && v > 2 ? ' · Przeciągnięcie!' : '');
   return `<span>${(v * 3.6).toFixed(0)} km/h</span><span>wys. ${alt.toFixed(0)} m</span><span>gaz ${Math.round(st.thr * 100)}%</span><span>${d.toFixed(0)} m</span><span>${S.trainer ? 'trener' : ''}${pad ? '' : ' · brak pada'}${warn}</span>`;
 }
@@ -699,13 +806,18 @@ function loop(t, frame) {
     osc.frequency.setTargetAtTime(55 + st.thr * 150 + (st.V || 0) * 1.5, tt, 0.05); osc2.frequency.setTargetAtTime((55 + st.thr * 150) * 2.01, tt, 0.05);
     const dist = mode === 'menu' ? 5 : camera.position.distanceTo(st.pos);
     gain.gain.setTargetAtTime(on ? (0.02 + st.thr * 0.12) / Math.max(1, dist / 15) : 0, tt, 0.1); }
+  if (mode === 'scan3d' && frame) {
+    if (++scan.frames % 2 === 0) sampleDepth(frame);
+    if (scan.frames % 15 === 0) $('#arHud').innerHTML = `<span>klocki: ${scan.list.length}</span><span>${scan.list.length < 1500 ? 'skanuj dalej' : scan.list.length < 6000 ? 'dobrze, obejdź cały pokój' : 'świetnie, możesz zapisać'}</span>${scan.err ? '<span>błąd czujnika</span>' : ''}`;
+  }
+  roomCollide();
   // AR hit test
   if (mode === 'ar' && frame && hitSrc) {
     const res = frame.getHitTestResults(hitSrc);
     scanWalls(frame); roomHits(); ring.scale.setScalar(S.room);
     if (res.length && (!placed)) { const pose = res[0].getPose(renderer.xr.getReferenceSpace()); reticle.visible = true; reticle.matrix.fromArray(pose.transform.matrix); } else reticle.visible = false;
   }
-  if (mode !== 'ar') updateCamera(dt);
+  if (mode !== 'ar' && mode !== 'scan3d') updateCamera(dt);
   const dist = camera.position.distanceTo(st.pos);
   marker.visible = mode !== 'ar' && S.cam === 'pilot' && dist > 45 && !menuOpen;
   marker.position.copy(st.pos); marker.scale.setScalar(dist * 0.035);
@@ -729,7 +841,7 @@ function padStatus() {
 }
 function render() {
   const w = innerWidth, h = innerHeight;
-  if (mode === 'ar') { renderer.render(scene, camera); return; }
+  if (mode === 'ar' || mode === 'scan3d') { renderer.render(scene, camera); return; }
   if (mode === 'vr') {
     const dpr = renderer.getPixelRatio(), ew = Math.floor(w / 2 * dpr), eh = Math.floor(h * dpr);
     ensureRT(ew, eh);
@@ -753,7 +865,7 @@ syncUI(); applyScene(); resetPlane(); resize();
 camPos.copy(st.pos);
 renderer.setClearColor(SKY, 1);
 renderer.setAnimationLoop(loop);
-window.__rc = {st, inp, S, step, resetPlane, setPhys, start, toggleMenu, keys, get mode() { return mode; }};
+window.__rc = {st, inp, S, step, resetPlane, setPhys, loadRoom, applyScene, room, start, toggleMenu, keys, get mode() { return mode; }};
 }
 </script>
 </body>
