@@ -73,6 +73,17 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
 <div class="stick" id="stL"><i></i></div><div class="stick" id="stR"><i></i></div>
 <div id="arui"><button class="btn" id="arExit">Zakończ AR</button><button class="btn" id="scanSave" style="right:auto;left:16px;background:#ff5a1f;display:none">Zapisz skan</button><div class="h" id="arHud" style="top:16px;bottom:auto;color:#fff"></div><div class="msg" id="arMsg">Celuj telefonem w podłogę lub stół, potem dotknij, aby postawić lotnisko</div></div>
 
+<div id="meas" style="position:fixed;inset:0;display:none;background:#111;z-index:5;color:#fff;touch-action:none">
+  <video id="camv" autoplay playsinline muted style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover"></video>
+  <div style="position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px;border:3px solid #ff5a1f;border-radius:50%;box-shadow:0 0 0 2px rgba(0,0,0,.4)"><i style="position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;background:#ff5a1f;border-radius:50%"></i></div>
+  <div id="measTxt" style="position:absolute;top:max(14px,env(safe-area-inset-top));left:12px;right:12px;padding:12px 14px;background:rgba(15,28,36,.78);border-radius:12px;font-size:16px;line-height:1.35"></div>
+  <canvas id="measMap" width="160" height="160" style="position:absolute;right:12px;bottom:150px;width:120px;height:120px;background:rgba(15,28,36,.7);border-radius:12px"></canvas>
+  <div style="position:absolute;left:12px;right:12px;bottom:max(14px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+    <button class="btn" id="mCorner" style="background:#ff5a1f;grid-column:span 2;font-size:19px;min-height:56px">Zaznacz róg przy podłodze</button>
+    <button class="btn alt" id="mUndo">Cofnij</button><button class="btn alt" id="mCeil">Zaznacz sufit</button>
+    <button class="btn alt" id="mCancel">Anuluj</button><button class="btn" id="mDone">Gotowe</button>
+  </div>
+</div>
 <div id="menu">
 <div class="panel">
   <h1>Skrzydło <span>RC</span></h1>
@@ -97,11 +108,11 @@ details{margin-top:6px}summary{cursor:pointer;font-weight:600;padding:6px 0}
     <button class="opt" data-scene="room">Mój pokój 3D</button>
   </div>
   <div id="roomBox" style="margin-top:8px">
-    <div class="seg"><button class="btn" id="scanRoom" style="flex:1">Skanuj pokój telefonem</button></div>
+    <div class="seg"><button class="btn" id="scanRoom" style="flex:1">Skanuj pokój (AR)</button><button class="btn alt" id="measRoom" style="flex:1">Zmierz pokój bez AR</button></div>
     <div class="row" style="border:0"><span><b>Tablet:</b> odbierz skan z telefonu</span><button class="btn alt" id="recvBtn">Odbierz</button></div>
     <div id="recvCode" class="note" style="display:none;font-size:15px"></div>
     <div class="row" style="border:0"><span><b>Telefon:</b> kod z tabletu</span><input id="sendCode" inputmode="numeric" maxlength="5" placeholder="12345" style="width:6em;padding:10px;border:2px solid var(--line);border-radius:10px"><button class="btn" id="sendBtn">Wyślij</button></div>
-    <p class="note" id="roomInfo">Telefon z czujnikiem głębi ARCore zamienia pokój w model 3D z klocków. Potem latasz w nim na ekranie, w 360 albo w goglach, a ściany i meble są przeszkodami.</p>
+    <p class="note" id="roomInfo">„Zmierz pokój bez AR” działa na każdym telefonie: stajesz na środku i celujesz w rogi pokoju. „Skanuj pokój (AR)” robi dokładny skan, ale wymaga ARCore. Telefon zamienia pokój w model 3D z klocków. Potem latasz w nim na ekranie, w 360 albo w goglach, a ściany i meble są przeszkodami.</p>
   </div>
   <div id="scanBox" style="margin-top:8px">
     <div class="seg"><label class="btn alt" style="flex:1;text-align:center">Wczytaj panoramę 360<input type="file" id="pano" accept="image/*" hidden></label></div>
@@ -690,7 +701,7 @@ function roomCollide() {
 dbGet('room', a => { loadRoom(new Int16Array(a)); applyScene(); resetPlane(); });
 
 async function startScan() {
-  if (!navigator.xr) { $('#roomInfo').textContent = window.self !== window.top ? 'Tu skaner jest zablokowany. Otwórz grę z linku github.io w Chrome na Androidzie.' : 'Ta przeglądarka nie obsługuje WebXR. Użyj Chrome na Androidzie.'; return; }
+  if (!navigator.xr) { $('#roomInfo').textContent = 'Ta przeglądarka nie ma AR. Użyj przycisku „Zmierz pokój bez AR”, który działa na każdym telefonie.'; return; }
   scan.mode = 'depth'; hitSrcs = [];
   $('#roomInfo').textContent = 'Uruchamiam skaner…';
   try {
@@ -702,7 +713,7 @@ async function startScan() {
     catch (e2) {
       const supported = await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
       $('#roomInfo').innerHTML = supported ? 'AR nie wystartował: ' + String(e2.message).replace(/[<>&]/g, '') + '. Zamknij inne aplikacje z aparatem i spróbuj jeszcze raz.'
-        : '<b>Ten telefon lub przeglądarka nie obsługuje AR.</b> Potrzebne: Android, przeglądarka Chrome (nie aplikacja Claude ani inna przeglądarka) i aplikacja <b>Usługi Google Play dla AR</b> ze Sklepu Play.';
+        : '<b>Ten telefon lub przeglądarka nie obsługuje AR.</b> Użyj przycisku „Zmierz pokój bez AR”, który działa na każdym telefonie.';
       return;
     }
   }
@@ -727,6 +738,75 @@ $('#scanSave').onclick = () => {
   const arr = packScan();
   if (!arr) { $('#arMsg').textContent = 'Za mało punktów. Skanuj dalej, powoli, z odległości 0,5 do 3 m.'; return; }
   dbPut(arr.buffer, 'room'); room.pendingArr = arr; S.scene = 'room'; save(); endAR();
+};
+
+/* ---------- room measuring without AR (camera + gyroscope) ---------- */
+const meas = {pts:[], h:2.5, stream:null, hSet:false};
+function aimDir() {
+  if (!head.got) return null;
+  const f = new V3(0, 0, -1).applyQuaternion(head.raw), hor = Math.hypot(f.x, f.z);
+  return {f, hor, down:Math.atan2(-f.y, hor), dx:f.x / (hor || 1), dz:f.z / (hor || 1)};
+}
+const eyeLevel = () => Math.max(0.8, S.eyeH - 0.1);
+function measText(t) { $('#measTxt').innerHTML = t; drawMap(); }
+function measHelp() {
+  const n = meas.pts.length;
+  measText(!head.got ? 'Czekam na żyroskop… Porusz telefonem.' :
+    n < 3 ? `<b>Stań na środku pokoju</b> i trzymaj telefon na wysokości oczu (ustawione: ${S.eyeH} m). Celuj kółkiem w <b>róg pokoju przy podłodze</b> i dotknij przycisku. Zaznaczone rogi: ${n}. Idź po kolei dookoła.` :
+    `Rogi: ${n}. Zaznacz kolejne albo celuj w róg <b>przy suficie</b> i dotknij „Zaznacz sufit” (teraz ${meas.h.toFixed(2)} m). Potem „Gotowe”.`);
+}
+function drawMap() {
+  const c = $('#measMap'), g = c.getContext('2d'); g.clearRect(0, 0, 160, 160);
+  const P2 = meas.pts; let r = 1; for (const p of P2) r = Math.max(r, Math.abs(p.x), Math.abs(p.z));
+  const sc = 70 / r, X = x => 80 + x * sc, Z = z => 80 + z * sc;
+  g.strokeStyle = '#ff5a1f'; g.lineWidth = 3; g.beginPath(); P2.forEach((p, i) => i ? g.lineTo(X(p.x), Z(p.z)) : g.moveTo(X(p.x), Z(p.z))); if (P2.length > 2) g.closePath(); g.stroke();
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(80, 80, 5, 0, 7); g.fill();
+  const a = aimDir(); if (a) { g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(80, 80); g.lineTo(80 + a.dx * 40, 80 + a.dz * 40); g.stroke(); }
+}
+async function startMeasure() {
+  $('#meas').style.display = 'block'; menuOpen = true; mode = 'measure';
+  meas.pts = []; meas.hSet = false; meas.h = 2.5;
+  startOrientation();
+  try { meas.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}}, audio:false}); $('#camv').srcObject = meas.stream; }
+  catch (e) { $('#camv').srcObject = null; }
+  try { await document.documentElement.requestFullscreen(); } catch (e) {}
+  measHelp(); meas.timer = setInterval(() => { if (!meas.pts.length || !head.got) measHelp(); else drawMap(); }, 400);
+}
+function stopMeasure() {
+  clearInterval(meas.timer); if (meas.stream) meas.stream.getTracks().forEach(t => t.stop()); meas.stream = null;
+  $('#meas').style.display = 'none'; mode = 'menu'; if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+$('#measRoom').onclick = startMeasure;
+$('#mCancel').onclick = stopMeasure;
+$('#mUndo').onclick = () => { meas.pts.pop(); measHelp(); };
+$('#mCorner').onclick = () => {
+  const a = aimDir(); if (!a) return measHelp();
+  if (a.down < 0.06) return measText('Celuj <b>niżej</b>, w miejsce gdzie ściana styka się z podłogą.');
+  const d = Math.min(12, eyeLevel() / Math.tan(a.down));
+  meas.pts.push({x:a.dx * d, z:a.dz * d}); buzz(40); measHelp();
+};
+$('#mCeil').onclick = () => {
+  const a = aimDir(); if (!a || !meas.pts.length) return measText('Najpierw zaznacz rogi przy podłodze.');
+  if (a.down > -0.06) return measText('Celuj <b>wyżej</b>, w miejsce gdzie ściana styka się z sufitem.');
+  // use the marked corner closest in direction
+  let best = null, bd = 9;
+  for (const p of meas.pts) { const r = Math.hypot(p.x, p.z), dd = Math.acos(clamp((p.x * a.dx + p.z * a.dz) / r, -1, 1)); if (dd < bd) { bd = dd; best = r; } }
+  meas.h = clamp(eyeLevel() + best * Math.tan(-a.down), 1.8, 6); meas.hSet = true; buzz(40); measHelp();
+};
+function inPoly(x, z, P2) { let c = false; for (let i = 0, j = P2.length - 1; i < P2.length; j = i++) { const a = P2[i], b = P2[j]; if ((a.z > z) !== (b.z > z) && x < (b.x - a.x) * (z - a.z) / (b.z - a.z) + a.x) c = !c; } return c; }
+$('#mDone').onclick = () => {
+  const P2 = meas.pts; if (P2.length < 3) return measText('Zaznacz co najmniej <b>3 rogi</b> pokoju (najlepiej 4).');
+  const set = new Set(), Hj = Math.max(2, Math.round(meas.h / VOX));
+  let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const p of P2) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.z); d = Math.max(d, p.z); }
+  for (let i = Math.floor(a / VOX) - 1; i <= Math.ceil(b / VOX); i++) for (let k = Math.floor(c / VOX) - 1; k <= Math.ceil(d / VOX); k++)
+    if (inPoly((i + 0.5) * VOX, (k + 0.5) * VOX, P2)) { set.add(vkey(i, 0, k)); set.add(vkey(i, Hj, k)); }
+  for (let e = 0; e < P2.length; e++) {
+    const p = P2[e], q = P2[(e + 1) % P2.length], L = Math.hypot(q.x - p.x, q.z - p.z);
+    for (let t = 0; t <= L; t += VOX / 2) { const x = p.x + (q.x - p.x) * t / L, z = p.z + (q.z - p.z) * t / L; for (let j = 0; j <= Hj; j++) set.add(vkey(Math.floor(x / VOX), j, Math.floor(z / VOX))); }
+  }
+  const arr = new Int16Array([...set].flatMap(k => k.split(',').map(Number)).slice(0, MAXV * 3));
+  loadRoom(arr); dbPut(arr.buffer.slice(0), 'room'); S.scene = 'room'; save(); applyScene(); resetPlane(); syncUI(); stopMeasure();
+  $('#roomInfo').textContent = `Pokój zmierzony: ${(b - a).toFixed(1)} × ${(d - c).toFixed(1)} m, wysokość ${meas.h.toFixed(1)} m. Możesz go wysłać na tablet albo lecieć.`;
 };
 
 /* ---------- phone -> tablet transfer (WebRTC via PeerJS) ---------- */
